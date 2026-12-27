@@ -45,7 +45,7 @@
     '右邊': 'right', '右方': 'right', 'right': 'right',
     '地板': 'floor', '下面': 'floor', '下方': 'floor', 'floor': 'floor'
   };
-  var CLUE_ORDER = ['back', 'up', 'left', 'right', 'floor'];
+  var CLUE_ORDER = ['left', 'right', 'up', 'floor', 'back'];
   var COLOR_NAMES = {
     '紅': '#ff5a4e', '紅色': '#ff5a4e', '橙': '#ff9a3c', '橘': '#ff9a3c', '橘色': '#ff9a3c', '黃': '#ffd84a', '黃色': '#ffd84a',
     '綠': '#4ee08a', '綠色': '#4ee08a', '青': '#3fd0c9', '青色': '#3fd0c9', '藍': '#4f8cff', '藍色': '#4f8cff',

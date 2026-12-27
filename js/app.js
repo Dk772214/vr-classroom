@@ -672,7 +672,20 @@
     showError();
     panel(ui, '0 1.6 -2.2', { text: '載入任務中…', width: 1.6, height: 0.3, fontSize: 48 });
     dataReady.then(function () { showHome(); });
-    scene.addEventListener('enter-vr', function () { setTimeout(recenter, 600); });
+    // 戴頭盔一段時間後，提醒休息（研究建議每次 10 到 15 分鐘）
+    var restTimer = null;
+    scene.addEventListener('enter-vr', function () {
+      setTimeout(recenter, 600);
+      var min = CFG.restReminderMinutes;
+      if (min > 0 && !restTimer) {
+        restTimer = setTimeout(function () {
+          var note = el(document.getElementById('camera'), { position: '0 -0.28 -1.2', 'ui-panel': {
+            text: '已經戴了 ' + min + ' 分鐘，完成這一關就摘下頭盔休息一下。', width: 1.1, height: 0.16, fontSize: 32, bg: '#e0a526', color: '#1a1300' } });
+          setTimeout(function () { if (note.parentNode) note.parentNode.removeChild(note); }, 20000);
+        }, min * 60000);
+      }
+    });
+    scene.addEventListener('exit-vr', function () { clearTimeout(restTimer); restTimer = null; });
   }
 
   document.addEventListener('DOMContentLoaded', function () {

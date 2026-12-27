@@ -10,8 +10,11 @@
 window.VR_CONFIG = {
   title: 'VR 解謎教室',
   missionSource: 'missions.json',
-  // 舒適模式：true 時換關卡只淡出淡入，不會往前飄。有學生容易暈就改成 true
-  comfort: false,
+  // 舒適模式：true 時換關卡只淡出淡入，不會往前飄（預設開啟，比較不會暈）
+  // 想要開門往前飄的動畫，改成 false
+  comfort: true,
+  // 戴頭盔幾分鐘後提醒休息（0 就不提醒）。研究建議每次 10 到 15 分鐘
+  restReminderMinutes: 12,
   // 進度回報：貼上 Apps Script 網頁應用程式網址（結尾 /exec）就會開啟，空白就不回報
   // 首頁右邊會多一個「組別」按鈕，每台頭盔設一次就會記住
   reportUrl: '',

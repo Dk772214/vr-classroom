@@ -54,12 +54,13 @@
     nature: { wall: '#3f6b3a', trim: '#2e5029', floor: '#3f6b3a', walls: false }
   };
   var LAMP_COUNT = 10, ROOM_R = 3.2, ROOM_H = 3.2;
+  // 密碼碎片的位置都在左右約 70 度、上下約 45 度以內，不用整個轉身或彎腰
   var CLUE_SPOT = {
-    back: { pos: '0 1.7 3.0', rot: '0 180 0', where: '背後' },
-    up: { pos: '0 2.95 -0.4', rot: '90 0 0', where: '頭頂' },
-    left: { pos: '-3.0 1.7 0', rot: '0 90 0', where: '左邊' },
-    right: { pos: '3.0 1.7 0', rot: '0 -90 0', where: '右邊' },
-    floor: { pos: '0 0.03 1.3', rot: '-90 0 0', where: '腳下' }
+    left: { pos: '-2.55 1.75 -1.45', rot: '0 60 0', where: '左邊' },
+    right: { pos: '2.55 1.75 -1.45', rot: '0 -60 0', where: '右邊' },
+    up: { pos: '-1.25 2.85 -1.75', rot: '35 25 0', where: '左上方' },
+    floor: { pos: '1.3 0.55 -1.35', rot: '-40 -30 0', where: '右下方' },
+    back: { pos: '-2.85 1.6 -0.7', rot: '0 75 0', where: '左後方' }
   };
 
   function mk(parent, attrs) {
