@@ -320,7 +320,7 @@
     function say(t) { info.setAttribute('ui-panel', { text: t || '', bg: '#2f5d8a', opacity: t ? 0.9 : 0 }); }
 
     // 左邊：觀察重點和翻頁
-    var left = el(ui, { position: '-1.55 0 -1.45', rotation: '0 45 0' });
+    var left = el(ui, { position: '-1.45 0 -1.2', rotation: '0 50 0' });   // 和右邊的觀察工具左右對稱
     panel(left, '0 1.5 0', { text: [s.story, s.prompt].filter(Boolean).join('\n\n') || '自由觀察看看。', width: 1.0, height: 0.86, fontSize: 34, align: 'left', valign: 'top' });
     if (i > 0) button(left, '-0.26 0.92 0', '上一頁', { width: 0.46, height: 0.16, bg: COLORS.dim, fontSize: 34 }, function () { goStage(i - 1); });
     button(left, '0.26 0.92 0', last ? '觀察完成' : '下一頁', { width: 0.46, height: 0.16, bg: COLORS.good, fontSize: 34 }, function () { if (last) showEnding(); else goStage(i + 1); });

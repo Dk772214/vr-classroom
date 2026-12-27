@@ -150,11 +150,13 @@
     '殘月': '殘月：只剩左邊細細的一彎，快要回到新月了。'
   };
   // 月相小卡的大小：平常小一點放在模型左邊，按「從地球看」放大並往中間靠
-  var CARD_S = 0.62;
-  function cardBig(card, big) {
+  // 小卡在正前方偏左 26 度、1.3 公尺遠：右邊是模型，左邊是說明面板（從 35 度開始），三個都不重疊
+  var CARD_S = 0.5, CARD_PLACE = { pos: '-0.57 1.3 -1.17', rot: '0 26 0' };
+  function cardBig(card, big) {   // 放大時移到正前方、模型前面
     if (!card) return;
-    card.object3D.scale.setScalar(big ? 1.05 : CARD_S);
-    card.object3D.position.set(big ? 0.2 : 0, big ? 0.05 : 0, big ? 0.12 : 0);
+    card.object3D.scale.setScalar(big ? 0.95 : CARD_S);
+    card.object3D.position.set(big ? 0.46 : 0, big ? 0.05 : 0, big ? 0.36 : 0);
+    card.object3D.rotation.y = big ? -26 * Math.PI / 180 : 0;
   }
   // 模型旁邊的太陽燈：一顆發光的球，加上幾道平行的陽光照向地球（x 是太陽的位置，往 -x 照）
   function sunLamp(root, x, reach) {
@@ -172,10 +174,10 @@
   }
   function nearestPhase(a) { return MOON_STATES[Math.round((((a % 360) + 360) % 360) / 45) % 8]; }
   M.moon = {
-    center: { pos: '0.08 1.15 -1.5', scale: 1 },
+    center: { pos: '0.2 1.15 -1.65', scale: 1 },
     side: { pos: '-1.45 1.2 -1.5', scale: 0.7 },   // 不旋轉：太陽光固定從右邊（+X）來
-    free: { pos: '0.08 1.15 -1.5', scale: 1 },       // 自由觀察：繞地球中心轉，太陽跟著一起轉
-    card: { pos: '-1.0 1.3 -1.45', rot: '0 25 0' },  // 「從地球看」小卡：放在模型左邊，畫面中間附近
+    free: { pos: '0.2 1.15 -1.65', scale: 1 },       // 自由觀察：繞地球中心轉，太陽跟著一起轉
+    card: CARD_PLACE,  // 「從地球看」小卡：模型和左邊說明面板中間，不會擋到
     tilt: true, turnsSun: true, presets: true, compact: true, ownSun: true,   // 太陽做成模型旁邊的燈，不放在很遠的地方
     states: MOON_STATES, views: ['從上面看'], say: MOON_SAY,
     build: function (root, o) {
@@ -185,7 +187,7 @@
       mk(root, { geometry: 'primitive: torus; radius: ' + R + '; radiusTubular: 0.004; segmentsTubular: 72; segmentsRadial: 4', rotation: '90 0 0', material: 'shader: flat; color: #6a7aa8; transparent: true; opacity: 0.7' });
       var moon = mk(root, { 'cv-sphere': 'radius: 0.05; kind: moon', position: R + ' 0 0' });
       mk(root, { position: '0 -0.2 0.5', 'ui-panel': { text: '月亮繞地球轉的方向 ↺', width: 0.5, height: 0.07, fontSize: 26, bg: '#0d1530', opacity: 0.6 } });
-      sunLamp(root, 0.82, R + 0.08);
+      sunLamp(root, 0.78, R + 0.08);
       // 觀察者：站在地球上、面向月亮的一個小人，虛線是他看月亮的視線（看到的樣子就是左邊的小卡）
       var obs = mk(root, {}), seeOn = true;
       var man = mk(obs, { position: '0.128 0 0', rotation: '0 0 -90' });   // 小人的頭朝外（朝月亮）
@@ -253,7 +255,7 @@
           { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
             big = !big; set(big);
             cardBig(card, big);
-            if (o.info) o.info(big ? '左邊放大的是地球上的觀察者，順著虛線抬頭看到的月亮。' : '');
+            if (o.info) o.info(big ? '前面放大的小卡，是地球上的觀察者順著虛線抬頭看到的月亮。再按一次就縮回左邊。' : '');
           } },
           { label: '觀察者', on: '觀察者', start: true, onPress: function (btn, set) {
             seeOn = !seeOn; set(seeOn); obs.setAttribute('visible', seeOn); obsLabel.setAttribute('visible', seeOn);
@@ -292,9 +294,9 @@
   // 時間比例是真的：地球自轉 1 天、月亮繞地球 27.3 天（月相 29.5 天）、地球繞太陽 365 天。大小和距離沒有照比例。
   var YEAR = 365.25, SIDEREAL = 27.32, SYNODIC = 29.53;
   M.orrery = {
-    free: { pos: '0.12 1.1 -1.7', scale: 1 },
-    center: { pos: '0.12 1.1 -1.7', scale: 1 },
-    card: { pos: '-1.0 1.3 -1.45', rot: '0 25 0' },
+    free: { pos: '0.2 1.1 -1.8', scale: 1 },
+    center: { pos: '0.2 1.1 -1.8', scale: 1 },
+    card: CARD_PLACE,
     side: { pos: '-1.45 1.2 -1.5', scale: 0.6 },
     tilt: true, presets: true, compact: true, ownSun: true,
     states: MOON_STATES, say: MOON_SAY,
@@ -389,7 +391,7 @@
           { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
             big = !big; set(big);
             cardBig(card, big);
-            if (o.info) o.info(big ? '左邊放大的是站在地球上抬頭看到的月亮。' : '');
+            if (o.info) o.info(big ? '前面放大的小卡，是站在地球上抬頭看到的月亮。再按一次就縮回左邊。' : '');
           } }
         ];
         if (o.setView) o.setView({ tilt: 35 });
@@ -857,17 +859,44 @@
       function setLever(p) { if (p.leverPivot) p.leverPivot.setAttribute('rotation', '0 ' + (p.closed ? 0 : -35) + ' 0'); }
 
       // ---- 托盤（右邊）：拖出新的零件 ----
-      var trayKinds = ['battery', 'bulb', 'sw', 'wire'];
+      // 三種放法：1. 按住扳機拖到兩個接點中間  2. 按住握把鍵拖  3. 點一下托盤的零件（變黃），再點板子上的位置
+      var trayKinds = ['battery', 'bulb', 'sw', 'wire', 'del'], trayBg = {}, sel = null;
       var tray = mk(board, { position: '0.78 0 0' });
-      mk(tray, { geometry: 'primitive: plane; width: 0.34; height: 0.78', position: '0 0 -0.012', material: 'color: #3a3a46; roughness: 0.9' });
-      mk(tray, { position: '0 0.34 0.01', 'ui-panel': { text: '零件', width: 0.3, height: 0.06, fontSize: 30, bold: true, bg: '#3a3a46', opacity: 0 } });
+      mk(tray, { geometry: 'primitive: plane; width: 0.34; height: 0.8', position: '0 0 -0.012', material: 'color: #3a3a46; roughness: 0.9' });
+      mk(tray, { position: '0 0.365 0.01', 'ui-panel': { text: '零件', width: 0.3, height: 0.05, fontSize: 28, bold: true, bg: '#3a3a46', opacity: 0 } });
       trayKinds.forEach(function (kind, k) {
-        var y = 0.24 - k * 0.165;
+        var y = 0.265 - k * 0.135;
         var g = mk(tray, { position: '0 ' + y.toFixed(3) + ' 0', class: o.interactive ? 'clickable' : '' });
-        mk(g, { geometry: 'primitive: plane; width: 0.3; height: 0.13', position: '0 0 0.001', material: 'color: #4a4a58; transparent: true; opacity: 0.9' });
-        var icon = mk(g, { position: '0 0.012 0', scale: '0.8 0.8 0.8' }); drawPart(icon, kind, 0.26, { closed: true });
-        mk(g, { position: '0 -0.05 0.02', 'ui-panel': { text: KIND_LABEL[kind], width: 0.14, height: 0.04, fontSize: 28, bg: '#4a4a58', opacity: 0, padding: 0 } });
-        if (o.interactive) g.addEventListener('mousedown', function (evt) { startDrag(evt, { kind: kind, from: null }); });
+        trayBg[kind] = mk(g, { geometry: 'primitive: plane; width: 0.31; height: 0.122', position: '0 0 0.001', material: 'shader: flat; color: #4a4a58; transparent: true; opacity: 0.95' });
+        if (kind === 'del') {
+          [45, -45].forEach(function (a) { mk(g, { geometry: 'primitive: box; width: 0.07; height: 0.012; depth: 0.01', position: '-0.07 0.012 0.012', rotation: '0 0 ' + a, material: 'shader: flat; color: #ff6b6b' }); });
+          mk(g, { position: '0.035 0.012 0.02', 'ui-panel': { text: '拿掉', width: 0.13, height: 0.05, fontSize: 30, bold: true, bg: '#4a4a58', color: '#ffd0d0', opacity: 0, padding: 0 } });
+        } else {
+          var icon = mk(g, { position: '0 0.014 0', scale: '0.72 0.72 0.72' }); drawPart(icon, kind, 0.26, { closed: true });
+          mk(g, { position: '0 -0.045 0.02', 'ui-panel': { text: KIND_LABEL[kind], width: 0.14, height: 0.036, fontSize: 26, bg: '#4a4a58', opacity: 0, padding: 0 } });
+        }
+        if (o.interactive) {
+          g.__cdrag = { kind: kind, from: null };
+          g.addEventListener('mousedown', function (evt) { startDrag(evt, { kind: kind, from: null }); });
+        }
+      });
+      function choose(kind) {   // 點托盤：選這個零件（再點一次取消）
+        sel = sel === kind ? null : kind;
+        Object.keys(trayBg).forEach(function (k) { trayBg[k].setAttribute('material', 'color', k === sel ? '#b8902a' : '#4a4a58'); });
+        if (!sel) update('取消選擇。也可以直接按住扳機把零件拖到板子上。');
+        else if (sel === 'del') update('選了「拿掉」：點板子上的零件就會拿掉。再點一次「拿掉」取消。');
+        else update('選了' + KIND_LABEL[sel] + '：點板子上兩個接點中間，就會放上去。可以連續放，再點一次托盤取消。');
+      }
+      // 每個空位一塊看不見的板子，點了就把選好的零件放上去
+      if (o.interactive) slots.forEach(function (sl) {
+        var hitEl = mk(board, { class: 'clickable', geometry: 'primitive: plane; width: ' + (sl.v ? 0.12 : sl.len - 0.04) + '; height: ' + (sl.v ? sl.len - 0.04 : 0.12), position: sl.x + ' ' + sl.y + ' 0.004', material: 'shader: flat; transparent: true; opacity: 0.01; depthWrite: false' });
+        hitEl.addEventListener('mouseenter', function () { if (sel && sel !== 'del' && !parts[sl.id]) sl.hint.setAttribute('material', 'color', '#ffe066'); });
+        hitEl.addEventListener('mouseleave', function () { sl.hint.setAttribute('material', 'color', '#6f9a7c'); });
+        hitEl.addEventListener('click', function () {
+          if (drag || parts[sl.id]) return;
+          if (!sel || sel === 'del') { update('先點右邊托盤的零件（會變黃），再點這裡；或按住扳機把零件拖過來。'); return; }
+          place(sl.id, sel); update('');
+        });
       });
 
       // ---- 放零件、拿掉零件 ----
@@ -881,7 +910,10 @@
         drawPart(p.body, kind, s.len, p); setLever(p);
         p.label = mk(p.el, { position: '0 ' + (s.v ? '0' : '0.07') + ' 0.09', rotation: '0 0 ' + (s.v ? 90 : 0), visible: labelsOn, 'ui-panel': { text: KIND_LABEL[kind], width: 0.12, height: 0.045, fontSize: 28, bg: '#0d1530', opacity: 0.8, padding: 0.005 } });
         s.hint.setAttribute('visible', false);
-        if (o.interactive) p.el.addEventListener('mousedown', function (evt) { startDrag(evt, { kind: kind, from: slotId }); });
+        if (o.interactive) {
+          p.el.__cdrag = { kind: kind, from: slotId };
+          p.el.addEventListener('mousedown', function (evt) { startDrag(evt, { kind: kind, from: slotId }); });
+        }
         parts[slotId] = p;
       }
       function remove(slotId) {
@@ -900,9 +932,10 @@
       // ---- 拖曳：指著零件按住扳機，移到兩個接點之間放開 ----
       var drag = null, cam = document.getElementById('camera');
       var plane = THREE.Plane ? new THREE.Plane() : null, nrm = THREE.Vector3 ? new THREE.Vector3() : null, pt = THREE.Vector3 ? new THREE.Vector3() : null, hit = THREE.Vector3 ? new THREE.Vector3() : null, q = THREE.Quaternion ? new THREE.Quaternion() : null;
-      function startDrag(evt, info) {
+      function startDrag(evt, info, upEvent) {
         if (drag) return;
         var cursorEl = evt.detail && evt.detail.cursorEl;
+        if (info.kind === 'del') { if (cursorEl && !upEvent) choose('del'); return; }
         if (!cursorEl || !cursorEl.components || !cursorEl.components.raycaster) return;
         var ghost = mk(board, { position: '0 0 0.08', scale: '1.1 1.1 1.1' });
         var gp = { closed: true };
@@ -912,8 +945,23 @@
         if (cam) cam.setAttribute('look-controls', 'enabled', false);
         drag = { info: info, ghost: ghost, cursorEl: cursorEl, t0: performance.now(), moved: 0, gp: gp, start: null };
         drag.stop = everyFrame(root, follow);
-        cursorEl.addEventListener('mouseup', drop, { once: true });
+        // 放開：滑鼠或扳機放開（有些手把只送 triggerup），用握把鍵拿的就等握把鍵放開
+        drag.ups = upEvent ? [upEvent, 'buttonup'] : ['mouseup', 'triggerup'];
+        drag.ups.forEach(function (n) { cursorEl.addEventListener(n, drop); });
       }
+      // 握把鍵也可以拿零件：光線指著零件，按住握把鍵拖過去
+      if (o.interactive) ['hand-right', 'hand-left'].forEach(function (id) {
+        var hand = document.getElementById(id);
+        if (!hand || !hand.addEventListener) return;
+        var onGrip = function (ev) {
+          if (!root.parentNode) { hand.removeEventListener('gripdown', onGrip); hand.removeEventListener('buttondown', onBtn); return; }
+          var rc = hand.components && hand.components.raycaster, info = null;
+          (rc && rc.intersectedEls || []).some(function (e) { for (var x = e; x && x !== board; x = x.parentNode) { if (x.__cdrag) { info = x.__cdrag; return true; } } return false; });
+          if (info && info.kind !== 'del') startDrag({ detail: { cursorEl: hand } }, { kind: info.kind, from: info.from }, ev && ev.type === 'buttondown' ? 'buttonup' : 'gripup');
+        };
+        var onBtn = function (ev) { if (ev.detail && ev.detail.id === 1) onGrip({ type: 'buttondown' }); };
+        hand.addEventListener('gripdown', onGrip); hand.addEventListener('buttondown', onBtn);
+      });
       function follow() {
         if (!drag || !plane) return;
         var rc = drag.cursorEl.components.raycaster;
@@ -937,16 +985,21 @@
         slots.forEach(function (s) { var d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } });
         return best;
       }
-      function drop() {
+      function drop(ev) {
         if (!drag) return;
+        if (ev && ev.type === 'buttonup' && !(ev.detail && ev.detail.id === 1)) return;   // 只有握把鍵放開才算
         var d = drag; drag = null; d.stop();
+        d.ups.forEach(function (n) { d.cursorEl.removeEventListener(n, drop); });
         if (cam) cam.setAttribute('look-controls', 'enabled', true);
         if (d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
         var from = d.info.from, fp = from && parts[from];
-        // 只是點一下：開關切換、電池換方向
+        // 點一下托盤：選零件
+        if (!fp && d.moved < 0.03) { choose(d.info.kind); return; }
+        // 只是點一下：開關切換、電池換方向；選了「拿掉」就拿掉
         if (fp && d.moved < 0.03 && performance.now() - d.t0 < 450) {
           fp.el.setAttribute('visible', true);
-          if (fp.kind === 'sw') { fp.closed = !fp.closed; setLever(fp); update(fp.closed ? '開關按下去：這條路接通了。' : '開關打開：這條路斷開了。'); }
+          if (sel === 'del') { remove(from); update(KIND_LABEL[fp.kind] + '拿掉了。'); }
+          else if (fp.kind === 'sw') { fp.closed = !fp.closed; setLever(fp); update(fp.closed ? '開關按下去：這條路接通了。' : '開關打開：這條路斷開了。'); }
           else if (fp.kind === 'battery') { var keep = { flip: !fp.flip }; place(from, 'battery', keep); update('電池換方向了：正極（紅色那頭）換到另一邊。'); }
           else update(KIND_LABEL[fp.kind] + '：把它拖到板子外面就會拿掉。');
           return;
@@ -996,7 +1049,7 @@
         // 說明
         var msg = '';
         if (short) msg = '⚠ 短路！導線直接把電池的正極和負極接在一起，電流沒有經過燈泡。真的電池這樣接會發燙、很危險，請把那條導線拿掉。';
-        else if (!bulbs.length) msg = bats.length ? '放一個燈泡，用導線把電池和燈泡接成一圈。' : '從右邊的托盤拖出電池、燈泡和導線，接成一圈試試看。';
+        else if (!bulbs.length) msg = bats.length ? '放一個燈泡，用導線把電池和燈泡接成一圈。' : '點右邊托盤的零件，再點板子上兩個接點中間（也可以按住扳機拖過去），接成一圈試試看。';
         else if (!lit) {
           var back = bats.some(function (r) { return r.cur < -0.05; });
           msg = back ? '有電池方向相反，電被抵消了。點一下電池可以換方向。' : '燈泡沒有亮：檢查有沒有接成一圈、開關有沒有按下去、電池的方向對不對。';
