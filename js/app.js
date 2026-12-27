@@ -489,15 +489,12 @@
     }).then(function (t) { return Core.parseSource(t, url); });
   }
 
-  function boot() {
-    scene = document.querySelector('a-scene');
-    ui = document.getElementById('ui');
-    World.build(scene, { comfort: CFG.comfort });
+  // 讀關卡資料不必等 VR 場景，這樣電腦上的檢查頁就算沒有 3D 也能用
+  var dataReady;
+  function loadData() {
     var params = new URLSearchParams(location.search);
     var src = params.get('src') || CFG.missionSource || 'missions.json';
-    panel(ui, '0 1.6 -2.2', { text: '載入任務中…', width: 1.6, height: 0.3, fontSize: 48 });
-
-    load(src).catch(function (err) {
+    dataReady = load(src).catch(function (err) {
       state.problems.push({ level: 'error', text: '讀不到「' + src + '」（' + err.message + '），先改用內建的 missions.json。' });
       src = 'missions.json';
       return load(src);
@@ -510,13 +507,20 @@
       state.problems.push({ level: 'error', text: '關卡資料讀取失敗：' + err.message });
     }).then(function () {
       if (params.get('check')) showCheckPage();
-      showHome();
     });
+  }
 
+  function boot() {
+    scene = document.querySelector('a-scene');
+    ui = document.getElementById('ui');
+    World.build(scene, { comfort: CFG.comfort });
+    panel(ui, '0 1.6 -2.2', { text: '載入任務中…', width: 1.6, height: 0.3, fontSize: 48 });
+    dataReady.then(function () { showHome(); });
     scene.addEventListener('enter-vr', function () { setTimeout(recenter, 600); });
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    loadData();
     var s = document.querySelector('a-scene');
     if (s.hasLoaded) boot(); else s.addEventListener('loaded', boot);
   });
