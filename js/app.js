@@ -275,12 +275,17 @@
   // ---------- 任務 ----------
   var run;
   function startMission(m) {
+    if (m.base) m = m.base;   // 「再玩一次」：回到完整的題庫重新抽
+    var bank = m.stages.filter(function (st) { return st.pool; }).length;
+    if (bank) m = Object.assign({}, m, { stages: Core.drawStages(m), base: m });   // 題庫：每次隨機抽題
     run = { mission: m, index: 0, start: performance.now(), hints: 0, wrong: 0 };
     clear(); applyTheme(m.theme); World.setPano(m.stages[0].pano, m.theme); World.resetMission(); World.setStage(m.stages[0].light, m.title);
     report('開始');
     panel(ui, '0 2.1 -2.2', { text: m.title, width: 2.4, height: 0.26, fontSize: 64, bold: true, bg: '#0d1530' });
     panel(ui, '0 1.9 -2.2', { text: ZONES[m.mode].label + '・' + ZONES[m.mode].note, width: 1.6, height: 0.11, fontSize: 30, bg: ZONES[m.mode].dark, border: ZONES[m.mode].color });
-    panel(ui, '0 1.45 -2.2', { text: m.intro || '準備好了就開始吧！', width: 2.4, height: 0.7, fontSize: 42, align: 'left', valign: 'middle' });
+    var intro = m.intro || '準備好了就開始吧！';
+    if (bank) intro += '\n（這次從 ' + bank + ' 題的題庫裡隨機抽 ' + m.draw + ' 題，每次玩都不一樣）';
+    panel(ui, '0 1.45 -2.2', { text: intro, width: 2.4, height: 0.7, fontSize: 42, align: 'left', valign: 'middle' });
     button(ui, '0 0.88 -2.0', '開始任務', { width: 0.7, height: 0.2, bg: COLORS.good, fontSize: 48 }, function () { goStage(0, true); });
     sideButtons([{ label: '回大廳', onPress: function () { showHome(); } }]);
   }
@@ -603,8 +608,11 @@
     choice: function (s, ctx) {
       var per = s.options.length === 4 ? 2 : 3, w = per === 2 ? 1.0 : 0.72;
       var pos = grid(s.options.length, per, w, 0.2, 1.15), done = false;
-      s.options.forEach(function (text, i) {
-        button(ctx.area, pos[i], text, { width: w, height: 0.2, bg: COLORS.card, fontSize: 38 }, function (b) {
+      // 選項每次打亂位置（i 還是原本的第幾個，判斷答案用）
+      var orderIdx = Core.shuffled(s.options.map(function (t, k) { return k; }));
+      orderIdx.forEach(function (i, slotK) {
+        var text = s.options[i];
+        button(ctx.area, pos[slotK], text, { width: w, height: 0.2, bg: COLORS.card, fontSize: 38 }, function (b) {
           if (done) return;
           if (Core.check.choice(s, i)) { done = true; paint(b, COLORS.good); ctx.solved(); }
           else { paint(b, COLORS.bad); disable(b); ctx.wrong(); }
@@ -927,9 +935,26 @@
     html += '<h2>可以玩的任務（' + state.missions.length + '）</h2>';
     state.missions.forEach(function (m) {
       html += '<h3>' + esc(m.title) + '</h3><ol>' + m.stages.map(function (s) {
-        return '<li>【' + Core.TYPE_LABEL[s.type] + '】' + esc(s.title) + '</li>';
-      }).join('') + '</ol>';
+        return '<li>【' + Core.TYPE_LABEL[s.type] + '】' + (s.pool ? '〔題庫〕' : '') + esc(s.title) + '</li>';
+      }).join('') + '</ol>' + (m.draw ? '<p>題庫 ' + m.stages.filter(function (s) { return s.pool; }).length + ' 題，每次抽 ' + m.draw + ' 題。</p>' : '');
     });
+    // 題庫審題清單：每一題的題目、選項、答案，老師看過再決定留哪些
+    var banks = state.missions.filter(function (m) { return m.draw; });
+    if (banks.length) {
+      html += '<h2>題庫審題清單</h2><p>闖關時每次從題庫隨機抽題，選項的位置也會打亂。標「草稿」的是幫忙出的題目，請老師看過；不要的題目把「題庫」欄改成「否」或刪掉那一列，要改字就直接改。</p>';
+      banks.forEach(function (m) {
+        var pool = m.stages.filter(function (s) { return s.pool; });
+        html += '<h3>' + esc(m.title) + '（題庫 ' + pool.length + ' 題，每次抽 ' + m.draw + ' 題）</h3><ol>';
+        pool.forEach(function (s) {
+          var ans = s.type === 'choice' ? s.options[s.answerIndex] : '';
+          html += '<li style="margin-bottom:8px">' + (s.draft ? '<span style="background:#fde68a;padding:0 4px;border-radius:4px">草稿</span> ' : '') + esc(s.prompt || s.title) +
+            (s.model ? '　<i>（左邊有模型' + (s.modelState ? '：' + esc(s.modelState) : '') + '）</i>' : '') +
+            (s.type === 'choice' ? '<br>選項：' + s.options.map(function (o) { return o === ans ? '<b style="color:#15803d">✔ ' + esc(o) + '</b>' : esc(o); }).join('　') : '') +
+            (s.hint ? '<br>提示：' + esc(s.hint) : '') + '</li>';
+        });
+        html += '</ol>';
+      });
+    }
     html += '<h2>查圖片上的位置</h2><p>找位置題要填目標的位置。點下面的圖片，就會顯示可以填進「答案」欄的數字。</p>';
     var imgs = [];
     state.missions.forEach(function (m) { m.stages.forEach(function (s) { if (s.image && imgs.indexOf(s.image) < 0) imgs.push(s.image); }); });

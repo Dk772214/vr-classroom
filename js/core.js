@@ -75,7 +75,8 @@
     '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image',
     '艙名': 'module', '線索': 'clue', '線索位置': 'cluePos', '燈光顏色': 'light',
     '360照片': 'pano', '360 照片': 'pano', '360度照片': 'pano', '360 度照片': 'pano', '反思題': 'reflect', '傳送門圖片': 'portal', '模式': 'mode', '類型': 'mode',
-    '模型': 'model', '3D模型': 'model', '3D 模型': 'model', '模型狀態': 'modelState'
+    '模型': 'model', '3D模型': 'model', '3D 模型': 'model', '模型狀態': 'modelState',
+    '抽題數': 'draw', '每次抽幾題': 'draw', '題庫': 'pool', '草稿': 'draft'
   };
 
   var CLUE_POS = {
@@ -97,6 +98,7 @@
   var BLANK = /＿{2,}|_{2,}/g;
 
   function str(v) { return v === undefined || v === null ? '' : String(v).trim(); }
+  function isYes(v) { return v === true || /^(是|題庫|要|y|yes|1|v|✓|✔|○|o)$/i.test(str(v)); }
 
   function splitList(v) {
     if (Array.isArray(v)) return v;
@@ -142,7 +144,7 @@
         m = byId[id] = { id: id, title: '', stages: [], _row: r + 1 };
         missions.push(m);
       }
-      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme', 'reflect', 'portal', 'mode'].forEach(function (pair) {
+      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme', 'reflect', 'portal', 'mode', 'draw'].forEach(function (pair) {
         var p = pair.split(':'), from = p[0], to = p[1] || p[0];
         if (!m[to] && o[from]) m[to] = o[from];
       });
@@ -152,7 +154,7 @@
         options: o.options, answer: o.answer, hint: o.hint, success: o.success,
         failMessage: o.failMessage, image: o.image,
         module: o.module, clue: o.clue, cluePos: o.cluePos, light: o.light, pano: o.pano,
-        model: o.model, modelState: o.modelState
+        model: o.model, modelState: o.modelState, pool: o.pool, draft: o.draft
       });
     }
     missions.forEach(function (m) {
@@ -198,7 +200,9 @@
       module: str(raw.module) || (/[：:]/.test(str(raw.title)) ? str(raw.title).split(/[：:]/)[0].trim() : ''),
       light: '',
       pano: str(raw.pano),
-      model: '', modelState: ''
+      model: '', modelState: '',
+      pool: isYes(raw.pool),   // 「題庫」欄寫「是」：這題放進題庫，每次隨機抽
+      draft: isYes(raw.draft)  // 「草稿」欄寫「是」：AI 幫忙出的題目，老師還沒審過
     };
     var mk = str(raw.model);
     if (mk) {
@@ -343,7 +347,7 @@
         title: str(m.title) || name,
         subject: str(m.subject), grade: str(m.grade), unit: str(m.unit),
         intro: str(m.intro), ending: str(m.ending), reflect: splitList(m.reflect).map(String),
-        portal: str(m.portal),
+        portal: str(m.portal), draw: 0,
         mode: MODE_MAP[str(m.mode)] || MODE_MAP[str(m.mode).toLowerCase()] || 'challenge',
         theme: THEME_MAP[str(m.theme)] || THEME_MAP[str(m.theme).toLowerCase()] || 'space',
         stages: []
@@ -366,6 +370,13 @@
           mission.stages.push(r.stage);
         }
       });
+      // 題庫：每次從題庫抽幾題（「抽題數」欄）
+      var poolN = mission.stages.filter(function (st2) { return st2.pool; }).length, want = parseInt(str(m.draw).replace(/[^0-9]/g, ''), 10);
+      if (poolN) {
+        mission.draw = !want || want > poolN ? poolN : want;
+        if (want > poolN) problems.push({ level: 'warn', text: '「' + name + '」抽題數 ' + want + ' 比題庫的 ' + poolN + ' 題多，先每次全部出。' });
+        mission.stages.forEach(function (st2) { if (st2.pool && st2.clue) problems.push({ level: 'warn', text: '「' + name + '」題庫裡的「' + st2.title + '」有線索；題庫題不一定會抽到，線索最好放在固定的關卡。' }); });
+      } else if (want) problems.push({ level: 'warn', text: '「' + name + '」有寫抽題數，可是沒有任何一題的「題庫」欄寫「是」。' });
       if (!mission.stages.length) {
         problems.push({ level: 'error', text: '「' + name + '」沒有可以玩的關卡，先不顯示。' });
       } else {
@@ -424,6 +435,19 @@
     }
   };
 
+  // 這一次要玩的關卡：固定的關卡照順序，題庫題隨機抽 draw 題、放在第一題題庫題的位置
+  function drawStages(m, rand) {
+    rand = rand || Math.random;
+    var pool = m.stages.filter(function (s) { return s.pool; });
+    if (!pool.length) return m.stages.slice();
+    var pick = shuffled(pool, rand).slice(0, m.draw || pool.length), out = [], put = false;
+    m.stages.forEach(function (s) {
+      if (!s.pool) { out.push(s); return; }
+      if (!put) { put = true; out = out.concat(pick); }
+    });
+    return out;
+  }
+
   // 打亂順序，而且不和原本一樣
   function shuffled(arr, rand) {
     rand = rand || Math.random;
@@ -439,7 +463,7 @@
 
   var api = {
     TYPE_LABEL: TYPE_LABEL, BLANK: BLANK, MODELS: MODELS, resolveState: resolveState, parseCSV: parseCSV, rowsToData: rowsToData, normalizeStage: normalizeStage,
-    normalizeData: normalizeData, parseSource: parseSource, check: check, shuffled: shuffled
+    normalizeData: normalizeData, parseSource: parseSource, check: check, shuffled: shuffled, drawStages: drawStages
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.VRCore = api;
