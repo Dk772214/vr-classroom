@@ -97,7 +97,7 @@
   // ---------- 首頁 ----------
   function showHome(page) {
     page = page || 0;
-    clear(); applyTheme('space'); World.resetMission(); World.setStage('#3d7bff', CFG.title || 'VR 解謎教室');
+    clear(); applyTheme('space'); World.setPano('', 'space'); World.resetMission(); World.setStage('#3d7bff', CFG.title || 'VR 解謎教室');
     panel(ui, '0 2.1 -2.2', { text: CFG.title || 'VR 解謎教室', width: 2.4, height: 0.3, fontSize: 80, bold: true, bg: '#0d1530' });
     var errCount = state.problems.filter(function (p) { return p.level === 'error'; }).length;
     var sub = '選一個任務開始';
@@ -122,14 +122,23 @@
       panel(ui, '0 0.5 -2.1', { text: (page + 1) + ' / ' + pages, width: 0.4, height: 0.14, fontSize: 32, opacity: 0.4 });
       if (page < pages - 1) button(ui, '0.6 0.5 -2.1', '下一頁', { width: 0.4 }, function () { showHome(page + 1); });
     }
-    sideButtons();
+    var extra = [];
+    if (CFG.reportUrl) {
+      extra.push({ label: '組別：' + (state.group ? '第 ' + state.group + ' 組' : '未設定'), bg: '#7a5a12', onPress: function () {
+        state.group = state.group >= (CFG.groups || 8) ? 0 : (state.group || 0) + 1;
+        try { localStorage.setItem('vr-group', String(state.group)); } catch (e) { /* 存不了也沒關係 */ }
+        showHome(page);
+      } });
+    }
+    sideButtons(extra);
   }
 
   // ---------- 任務 ----------
   var run;
   function startMission(m) {
     run = { mission: m, index: 0, start: performance.now(), hints: 0, wrong: 0 };
-    clear(); applyTheme(m.theme); World.resetMission(); World.setStage(m.stages[0].light, m.title);
+    clear(); applyTheme(m.theme); World.setPano(m.stages[0].pano, m.theme); World.resetMission(); World.setStage(m.stages[0].light, m.title);
+    report('開始');
     panel(ui, '0 2.1 -2.2', { text: m.title, width: 2.4, height: 0.26, fontSize: 64, bold: true, bg: '#0d1530' });
     panel(ui, '0 1.52 -2.2', { text: m.intro || '準備好了就開始吧！', width: 2.4, height: 0.82, fontSize: 42, align: 'left', valign: 'middle' });
     button(ui, '0 0.88 -2.0', '開始任務', { width: 0.7, height: 0.2, bg: COLORS.good, fontSize: 48 }, function () { goStage(0, true); });
@@ -149,10 +158,11 @@
   // 換到第 i 關：不同艙就開門、往前飄；同一艙只淡出淡入
   function goStage(i, first) {
     var m = run.mission, s = m.stages[i], prev = m.stages[i - 1], token = run;
-    var move = !!s.module && (first || !prev || prev.module !== s.module);
+    var move = !!s.module && (first || !prev || prev.module !== s.module) && !s.pano && !(prev && prev.pano);
     clear();
     World.travel(move, function () {
       World.setStage(s.light, moduleLabel(s, i));
+      World.setPano(s.pano, m.theme);
     }, function () {
       if (run !== token) return;
       run.index = i; showStage();
@@ -161,6 +171,7 @@
 
   function showStage() {
     var m = run.mission, s = m.stages[run.index];
+    run.stageWrong = 0; run.stageHints = 0; run.stageStart = performance.now();
     clear();
     panel(ui, '0 2.42 -2.2', { text: progressText(m, run.index, '　'), width: 2.4, height: 0.12, fontSize: 28, bg: '#0d1530', opacity: 0.8 });
     World.setMap(mapTitle() + progressText(m, run.index, '\n'));
@@ -171,7 +182,7 @@
     var body = [s.story, s.prompt].filter(Boolean).join('\n\n');
     panel(ui, '0 1.78 -2.2', { text: body, width: 2.4, height: 0.64, fontSize: 40, align: 'left' });
 
-    if (s.image) {
+    if (s.image && s.type !== 'spot') {
       var img = el(ui, {
         position: '-1.65 1.5 -1.8', rotation: '0 32 0',
         geometry: 'primitive: plane; width: 1.1; height: 0.8',
@@ -191,12 +202,12 @@
       say: function (text, color) {
         feedback.setAttribute('ui-panel', { text: text, bg: color || COLORS.dim, opacity: text ? 0.9 : 0 });
       },
-      wrong: function (text) { run.wrong++; beep('bad'); World.alarm(); ctx.say(text || s.failMessage || '還不對喔，再想想看。', COLORS.bad); },
+      wrong: function (text) { run.wrong++; run.stageWrong++; beep('bad'); World.alarm(); ctx.say(text || s.failMessage || '還不對喔，再想想看。', COLORS.bad); },
       solved: function () { solved(s, ctx); }
     };
 
     var extra = [];
-    if (s.hint) extra.push({ label: '看提示', bg: '#7a5a12', onPress: function () { run.hints++; ctx.say('提示：' + s.hint, '#7a5a12'); } });
+    if (s.hint) extra.push({ label: '看提示', bg: '#7a5a12', onPress: function () { run.hints++; run.stageHints++; ctx.say('提示：' + s.hint, '#7a5a12'); } });
     extra.push({ label: '離開任務', onPress: function () { showHome(); } });
     sideButtons(extra);
 
@@ -208,8 +219,9 @@
     var next = function () { if (last) showEnding(); else goStage(i + 1); };
     var clueWhere = '';
     if (s.clue) clueWhere = World.addClue(s.clue, s.cluePos);
-    if (s.type === 'story' && !s.clue) { next(); return; }
+    if (s.type === 'story' && !s.clue) { report('過關', { stage: i + 1, stageTitle: s.title }); next(); return; }
     beep('good'); World.celebrate();
+    report('過關', { stage: i + 1, stageTitle: s.title, stageWrong: run.stageWrong, stageHints: run.stageHints, stageSeconds: Math.round((performance.now() - run.stageStart) / 1000) });
     World.setMap(mapTitle() + progressText(m, i + 1, '\n'));
     ctx.area.querySelectorAll('.clickable').forEach(function (b) { if (b.components['ui-button']) disable(b); else b.classList.remove('clickable'); });
     // 停一下讓學生看到綠色，再換成答對畫面
@@ -234,9 +246,43 @@
       text: '用時 ' + fmtTime(performance.now() - run.start) + '　看提示 ' + run.hints + ' 次　答錯 ' + run.wrong + ' 次',
       width: 2.2, height: 0.14, fontSize: 34, bg: COLORS.dim
     });
+    report('完成', { seconds: Math.round((performance.now() - run.start) / 1000) });
+    if (m.reflect && m.reflect.length) showReflect(m);
     button(ui, '-0.4 0.78 -2.0', '再玩一次', { width: 0.6, height: 0.18 }, function () { startMission(m); });
     button(ui, '0.4 0.78 -2.0', '回首頁', { width: 0.6, height: 0.18, bg: COLORS.dim }, function () { showHome(); });
     sideButtons();
+  }
+
+  // ---------- 反思題（左邊）：題目讓學生想，回到教室討論；按一個感受會回報 ----------
+  function showReflect(m) {
+    var box = el(ui, { position: '-1.62 0 -1.55', rotation: '0 38 0' });
+    var qs = m.reflect.map(function (q, i) { return (i + 1) + '. ' + q; }).join('\n');
+    panel(box, '0 1.72 0', { text: '想一想，回到教室跟大家分享：\n' + qs, width: 1.15, height: 0.7, fontSize: 34, align: 'left', bg: '#3b2d5e' });
+    var label = panel(box, '0 1.27 0', { text: '這次任務你覺得：', width: 1.15, height: 0.1, fontSize: 30, opacity: 0.6 });
+    ['很簡單', '剛剛好', '有點難'].forEach(function (t, i) {
+      button(box, ((i - 1) * 0.38).toFixed(2) + ' 1.11 0', t, { width: 0.34, height: 0.14, fontSize: 32, bg: COLORS.card }, function (b) {
+        box.querySelectorAll('.clickable').forEach(function (x) { disable(x); });
+        paint(b, COLORS.good);
+        setText(label, '謝謝你的回饋！');
+        report('反思', { rating: t });
+      });
+    });
+  }
+
+  // ---------- 進度回報：送到老師的試算表（只送組別，不送姓名） ----------
+  function report(event, extra) {
+    if (!CFG.reportUrl || !run) return;
+    var m = run.mission;
+    var data = Object.assign({
+      group: state.group ? '第 ' + state.group + ' 組' : '未設定',
+      mission: m.title, event: event,
+      stage: run.index + 1, stageTitle: (m.stages[run.index] || {}).title || '',
+      totalStages: m.stages.length, wrong: run.wrong, hints: run.hints
+    }, extra || {});
+    try {
+      fetch(CFG.reportUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) })
+        .catch(function () { /* 網路不通就算了，不影響遊戲 */ });
+    } catch (e) { /* 同上 */ }
   }
 
   // ---------- 各種題型 ----------
@@ -337,6 +383,91 @@
           ctx.wrong(s.failMessage || '燈泡沒有照預期亮起來，想想電流會怎麼走。');
         }
       });
+    },
+
+    // 配對：先點左邊，再點右邊
+    match: function (s, ctx) {
+      var rights = Core.shuffled(s.pairs.map(function (p) { return p.right; }));
+      var picked = -1, done = 0, lefts = [];
+      var h = 0.15, top = 1.22;
+      s.pairs.forEach(function (p, i) {
+        lefts.push(button(ctx.area, '-0.45 ' + (top - i * (h + 0.04)).toFixed(3) + ' 0', p.left, { width: 0.6, height: h, bg: COLORS.card, fontSize: 36, bold: false }, function (b) {
+          if (picked >= 0) paint(lefts[picked], COLORS.card);
+          picked = i; paint(b, COLORS.picked);
+        }));
+      });
+      rights.forEach(function (r, i) {
+        button(ctx.area, '0.45 ' + (top - i * (h + 0.04)).toFixed(3) + ' 0', r, { width: 0.6, height: h, bg: COLORS.card, fontSize: 36, bold: false }, function (b) {
+          if (picked < 0) { ctx.say('先點左邊的一張，再點右邊配對。', COLORS.dim); return; }
+          if (Core.check.match(s, picked, r)) {
+            paint(lefts[picked], COLORS.good); disable(lefts[picked]);
+            paint(b, COLORS.good); disable(b);
+            picked = -1; done++;
+            if (done === s.pairs.length) ctx.solved(); else ctx.say('配對成功！還有 ' + (s.pairs.length - done) + ' 組。');
+          } else {
+            paint(lefts[picked], COLORS.card); picked = -1;
+            ctx.wrong(s.failMessage || '這兩個不是一對，再想想看。');
+          }
+        });
+      });
+      ctx.say('先點左邊的一張，再點右邊和它配對的一張。');
+    },
+
+    // 填空：依序選出每個空格的字詞
+    fill: function (s, ctx) {
+      var count = 0, n = 0;
+      function sentence() {
+        n = 0;
+        return s.prompt.replace(Core.BLANK, function () { var w = n < count ? '【' + s.answers[n] + '】' : '＿＿'; n++; return w; });
+      }
+      var line = panel(ctx.area, '0 1.15 0', { text: sentence(), width: 2.0, height: 0.2, fontSize: 44, bg: '#0b0f1e', border: COLORS.accent });
+      var words = Core.shuffled(s.words), per = words.length > 4 ? 4 : words.length;
+      var pos = grid(words.length, per, 0.4, 0.15, 0.9);
+      words.forEach(function (w, i) {
+        button(ctx.area, pos[i], w, { width: 0.4, height: 0.15, bg: COLORS.card, fontSize: 38 }, function () {
+          var r = Core.check.fillStep(s, count, w);
+          if (r === 'wrong') { ctx.wrong(s.failMessage || '「' + w + '」放在這裡不對，再想想看。'); return; }
+          count++; setText(line, sentence());
+          if (r === 'done') ctx.solved(); else ctx.say('很好！再填下一格。');
+        });
+      });
+      ctx.say('依照順序，點選每一格要填的字詞。');
+    },
+
+    // 找位置：在圖上點出答案的位置
+    spot: function (s, ctx) {
+      var w = 1.5, h = 0.8, done = false;
+      var img = el(ctx.area, {
+        position: '0 0.95 0', class: 'clickable',
+        geometry: 'primitive: plane; width: ' + w + '; height: ' + h,
+        material: 'shader: flat; src: url(' + s.image + ')'
+      });
+      img.addEventListener('materialtextureloaded', function (ev) {
+        var im = ev.detail.texture && ev.detail.texture.image;
+        if (im && im.width) {
+          var nh = Math.min(0.85, w * im.height / im.width);
+          w = nh * im.width / im.height; h = nh;
+          img.setAttribute('geometry', { width: w, height: h });
+        }
+      });
+      var mark = null;
+      img.addEventListener('click', function (evt) {
+        if (done) return;
+        var hit = evt.detail && evt.detail.intersection;
+        if (!hit || !hit.uv) return;
+        var x = hit.uv.x * 100, y = (1 - hit.uv.y) * 100;
+        var lx = (hit.uv.x - 0.5) * w, ly = (hit.uv.y - 0.5) * h + 0.95;
+        if (mark) ctx.area.removeChild(mark);
+        var ok = Core.check.spot(s, x, y);
+        mark = el(ctx.area, {
+          position: lx.toFixed(3) + ' ' + ly.toFixed(3) + ' 0.01',
+          geometry: 'primitive: ring; radiusInner: 0.025; radiusOuter: 0.04',
+          material: 'shader: flat; color: ' + (ok ? '#39ff88' : '#ff3b3b')
+        });
+        beep('click');
+        if (ok) { done = true; ctx.solved(); } else ctx.wrong();
+      });
+      ctx.say('用光線指著圖片上的位置，按扳機點一下。');
     },
 
     // 動手接電路：抓起零件放進電路上的位置
@@ -464,7 +595,7 @@
   function showCheckPage() {
     var box = document.getElementById('check');
     box.style.display = 'block';
-    var esc = function (t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
+    var esc = function (t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     var html = '<h1>關卡資料檢查</h1><p>資料來源：' + esc(state.source) + '</p>';
     var errs = state.problems.filter(function (p) { return p.level === 'error'; });
     var warns = state.problems.filter(function (p) { return p.level === 'warn'; });
@@ -477,8 +608,21 @@
         return '<li>【' + Core.TYPE_LABEL[s.type] + '】' + esc(s.title) + '</li>';
       }).join('') + '</ol>';
     });
+    html += '<h2>查圖片上的位置</h2><p>找位置題要填目標的位置。點下面的圖片，就會顯示可以填進「答案」欄的數字。</p>';
+    var imgs = [];
+    state.missions.forEach(function (m) { m.stages.forEach(function (s) { if (s.image && imgs.indexOf(s.image) < 0) imgs.push(s.image); }); });
+    imgs.forEach(function (src, i) {
+      html += '<div style="margin:12px 0"><div>' + esc(src) + '：<b id="pos' + i + '">點圖片看位置</b></div><img data-i="' + i + '" class="pick" src="' + esc(src) + '" style="max-width:100%;max-height:60vh;cursor:crosshair;border:1px solid #ccc"></div>';
+    });
     html += '<p><a href="./">← 回到 VR 畫面</a>（在電腦上也能用滑鼠玩，按住拖曳可以轉頭）</p>';
     box.innerHTML = html;
+    box.querySelectorAll('img.pick').forEach(function (im) {
+      im.addEventListener('click', function (e) {
+        var r = im.getBoundingClientRect();
+        var x = Math.round((e.clientX - r.left) / r.width * 100), y = Math.round((e.clientY - r.top) / r.height * 100);
+        document.getElementById('pos' + im.dataset.i).textContent = x + ',' + y;
+      });
+    });
   }
 
   // ---------- 讀取資料 ----------
@@ -514,6 +658,7 @@
     scene = document.querySelector('a-scene');
     ui = document.getElementById('ui');
     World.build(scene, { comfort: CFG.comfort });
+    try { state.group = parseInt(localStorage.getItem('vr-group'), 10) || 0; } catch (e) { state.group = 0; }
     // 在 VR 裡也看得到程式錯誤（網頁左上角的紅框戴著頭盔時看不到）
     var errPanel = null;
     function showError() {

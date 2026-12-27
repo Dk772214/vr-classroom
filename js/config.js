@@ -11,5 +11,9 @@ window.VR_CONFIG = {
   title: 'VR 解謎教室',
   missionSource: 'missions.json',
   // 舒適模式：true 時換關卡只淡出淡入，不會往前飄。有學生容易暈就改成 true
-  comfort: false
+  comfort: false,
+  // 進度回報：貼上 Apps Script 網頁應用程式網址（結尾 /exec）就會開啟，空白就不回報
+  // 首頁右邊會多一個「組別」按鈕，每台頭盔設一次就會記住
+  reportUrl: '',
+  groups: 8
 };

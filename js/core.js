@@ -14,9 +14,12 @@
     '分類': 'classify', 'classify': 'classify',
     '開關': 'switches', '電路開關': 'switches', 'switches': 'switches',
     '密碼': 'code', '密碼鎖': 'code', 'code': 'code',
-    '接電路': 'wire', '動手接電路': 'wire', '電路': 'wire', 'wire': 'wire', 'circuit': 'wire'
+    '接電路': 'wire', '動手接電路': 'wire', '電路': 'wire', 'wire': 'wire', 'circuit': 'wire',
+    '配對': 'match', '連連看': 'match', 'match': 'match',
+    '填空': 'fill', '克漏字': 'fill', 'fill': 'fill',
+    '找位置': 'spot', '圖上找位置': 'spot', '找地點': 'spot', 'spot': 'spot'
   };
-  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼', wire: '接電路' };
+  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼', wire: '接電路', match: '配對', fill: '填空', spot: '找位置' };
 
   var THEME_MAP = {
     '太空': 'space', '太空站': 'space', 'space': 'space',
@@ -31,7 +34,8 @@
     '關卡順序': 'order', '題型': 'type', '關卡標題': 'title', '故事': 'story',
     '題目': 'prompt', '選項': 'options', '答案': 'answer', '提示': 'hint',
     '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image',
-    '艙名': 'module', '線索': 'clue', '線索位置': 'cluePos', '燈光顏色': 'light'
+    '艙名': 'module', '線索': 'clue', '線索位置': 'cluePos', '燈光顏色': 'light',
+    '360照片': 'pano', '360 照片': 'pano', '360度照片': 'pano', '360 度照片': 'pano', '反思題': 'reflect'
   };
 
   var CLUE_POS = {
@@ -49,7 +53,8 @@
   };
   var PALETTE = ['#4f8cff', '#3fd0c9', '#ffd84a', '#ff9a3c', '#b07cff', '#4ee08a', '#ff8fc8'];
 
-  var LIMITS = { choice: 6, order: 8, classify: 8, switches: 6, wire: 6 };
+  var LIMITS = { choice: 6, order: 8, classify: 8, switches: 6, wire: 6, match: 5, fill: 8 };
+  var BLANK = /＿{2,}|_{2,}/g;
 
   function str(v) { return v === undefined || v === null ? '' : String(v).trim(); }
 
@@ -97,7 +102,7 @@
         m = byId[id] = { id: id, title: '', stages: [], _row: r + 1 };
         missions.push(m);
       }
-      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme'].forEach(function (pair) {
+      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme', 'reflect'].forEach(function (pair) {
         var p = pair.split(':'), from = p[0], to = p[1] || p[0];
         if (!m[to] && o[from]) m[to] = o[from];
       });
@@ -106,7 +111,7 @@
         order: o.order, type: o.type, title: o.title, story: o.story, prompt: o.prompt,
         options: o.options, answer: o.answer, hint: o.hint, success: o.success,
         failMessage: o.failMessage, image: o.image,
-        module: o.module, clue: o.clue, cluePos: o.cluePos, light: o.light
+        module: o.module, clue: o.clue, cluePos: o.cluePos, light: o.light, pano: o.pano
       });
     }
     missions.forEach(function (m) {
@@ -150,7 +155,8 @@
       clue: str(raw.clue),
       cluePos: CLUE_POS[str(raw.cluePos)] || CLUE_POS[str(raw.cluePos).toLowerCase()] || '',
       module: str(raw.module) || (/[：:]/.test(str(raw.title)) ? str(raw.title).split(/[：:]/)[0].trim() : ''),
-      light: ''
+      light: '',
+      pano: str(raw.pano)
     };
     var lt = str(raw.light);
     if (lt) {
@@ -228,6 +234,32 @@
       if (!(gaps >= 1 && gaps <= 3)) errors.push(where + '：接電路題的答案要填電路上有幾個缺口，1、2 或 3。');
       else if (conductors < gaps) errors.push(where + '：缺口有 ' + gaps + ' 個，但導體只有 ' + conductors + ' 個，不夠接起來。');
       s.pieces = pieces; s.gaps = gaps; s.hasBattery = hasBattery;
+    } else if (type === 'match') {
+      limit(LIMITS.match);
+      var pairs = [];
+      opts.forEach(function (o) {
+        var p = String(o).split(/[=＝]/), l = str(p[0]), r = str(p.slice(1).join('='));
+        if (!l || !r) errors.push(where + '：配對要寫成「左邊=右邊」，例如「N=北」，用 | 隔開。');
+        pairs.push({ left: l, right: r });
+      });
+      if (pairs.length < 2) errors.push(where + '：配對題至少要 2 組。');
+      s.pairs = pairs;
+    } else if (type === 'fill') {
+      limit(LIMITS.fill);
+      var answers = splitList(raw.answer);
+      var blanks = (s.prompt.match(BLANK) || []).length;
+      if (!blanks) errors.push(where + '：填空題的題目裡要用「＿＿」（兩個以上底線）標出空格。');
+      else if (blanks !== answers.length) errors.push(where + '：題目有 ' + blanks + ' 個空格，但答案有 ' + answers.length + ' 個，數量要一樣。');
+      var words = opts.length ? opts.map(String) : answers.slice();
+      answers.forEach(function (a) { if (words.indexOf(a) < 0) errors.push(where + '：答案「' + a + '」不在選項裡。'); });
+      s.answers = answers; s.words = words;
+    } else if (type === 'spot') {
+      var nums = str(raw.answer).split(/[,，、\s]+/).filter(Boolean).map(Number);
+      if (!s.image) errors.push(where + '：找位置題要在「圖片」欄放一張圖。');
+      if (nums.length < 2 || nums.some(isNaN) || nums[0] < 0 || nums[0] > 100 || nums[1] < 0 || nums[1] > 100) {
+        errors.push(where + '：找位置題的答案要寫目標在圖上的位置，例如「35,60」（從左邊算 35%、從上面算 60%）。可以在電腦開檢查頁點圖片查位置。');
+      }
+      s.target = { x: nums[0], y: nums[1], r: nums[2] > 0 ? nums[2] : 8 };
     } else if (type === 'code') {
       var code = str(raw.answer).replace(/\s/g, '');
       if (!/^\d{1,8}$/.test(code)) errors.push(where + '：密碼題的答案只能是 1 到 8 位數字。');
@@ -247,7 +279,7 @@
         id: str(m.id) || ('mission-' + (mi + 1)),
         title: str(m.title) || name,
         subject: str(m.subject), grade: str(m.grade), unit: str(m.unit),
-        intro: str(m.intro), ending: str(m.ending),
+        intro: str(m.intro), ending: str(m.ending), reflect: splitList(m.reflect).map(String),
         theme: THEME_MAP[str(m.theme)] || THEME_MAP[str(m.theme).toLowerCase()] || 'space',
         stages: []
       };
@@ -259,6 +291,10 @@
         r.errors.forEach(function (t) { problems.push({ level: 'error', text: t }); });
         r.warnings.forEach(function (t) { problems.push({ level: 'warn', text: t }); });
         if (r.stage) {
+          // 360 照片：空白就沿用上一關，寫「無」就不用照片
+          var prev = mission.stages[mission.stages.length - 1];
+          if (!r.stage.pano && prev) r.stage.pano = prev.pano;
+          if (r.stage.pano === '無' || r.stage.pano === '不用') r.stage.pano = '';
           if (!r.stage.light) r.stage.light = PALETTE[mission.stages.length % PALETTE.length];
           if (r.stage.clue && !r.stage.cluePos) r.stage.cluePos = CLUE_ORDER[clueCount % CLUE_ORDER.length];
           if (r.stage.clue) clueCount++;
@@ -308,6 +344,13 @@
       return s.pattern.every(function (b, i) { return !!states[i] === b; });
     },
     code: function (s, input) { return String(input) === s.code; },
+    match: function (s, leftIndex, rightText) { return s.pairs[leftIndex] && s.pairs[leftIndex].right === rightText; },
+    fillStep: function (s, doneCount, word) {
+      if (word !== s.answers[doneCount]) return 'wrong';
+      return doneCount + 1 === s.answers.length ? 'done' : 'next';
+    },
+    // x、y 是點在圖上的位置（0～100，從左上角算）
+    spot: function (s, x, y) { return Math.hypot(x - s.target.x, y - s.target.y) <= s.target.r; },
     // filled: { battery: 放進電池位置的種類（沒有電池位置就不用）, gaps: [每個缺口放的種類] }
     wire: function (s, filled) {
       if (s.hasBattery && filled.battery !== '電池') return false;
@@ -330,7 +373,7 @@
   }
 
   var api = {
-    TYPE_LABEL: TYPE_LABEL, parseCSV: parseCSV, rowsToData: rowsToData, normalizeStage: normalizeStage,
+    TYPE_LABEL: TYPE_LABEL, BLANK: BLANK, parseCSV: parseCSV, rowsToData: rowsToData, normalizeStage: normalizeStage,
     normalizeData: normalizeData, parseSource: parseSource, check: check, shuffled: shuffled
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

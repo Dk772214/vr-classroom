@@ -251,6 +251,21 @@
       });
     },
 
+    // 360 照片：有照片就把艙房藏起來，換成照片
+    setPano: function (src, themeName) {
+      var pano = document.getElementById('pano'), on = !!src;
+      if (on && this.panoSrc !== src) pano.setAttribute('src', src);
+      this.panoSrc = src || '';
+      pano.setAttribute('visible', on);
+      document.getElementById('sky').setAttribute('visible', !on);
+      document.getElementById('stars').setAttribute('visible', !on && (themeName || 'space') === 'space');
+      var t = THEME[themeName] || THEME.space;
+      [this.wall, this.ceiling, this.trimTop, this.doorSign].concat(this.doors).forEach(function (e) { e.setAttribute('visible', !on && t.walls); });
+      this.floor.setAttribute('visible', !on);
+      this.lamps.forEach(function (l) { l.setAttribute('visible', !on); });
+      if (this.gearLight) this.gearLight.parentNode.setAttribute('visible', !on);
+    },
+
     setMap: function (text) { if (this.wrist) this.wrist.setAttribute('ui-panel', 'text', text); }
   };
 
