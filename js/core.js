@@ -1,0 +1,280 @@
+/*
+ * core.js：讀取關卡資料、檢查格式、判斷答案。
+ * 這個檔案不碰 VR 畫面，所以也能在電腦上用 node 測試。
+ * 一般新增關卡不需要改這個檔。
+ */
+(function (root) {
+  'use strict';
+
+  // ---- 題型名稱：試算表可以寫中文，也可以寫英文 ----
+  var TYPE_MAP = {
+    '故事': 'story', '說明': 'story', 'story': 'story',
+    '選擇': 'choice', '選擇題': 'choice', 'choice': 'choice',
+    '排序': 'order', '順序': 'order', 'order': 'order',
+    '分類': 'classify', 'classify': 'classify',
+    '開關': 'switches', '電路開關': 'switches', 'switches': 'switches',
+    '密碼': 'code', '密碼鎖': 'code', 'code': 'code'
+  };
+  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼' };
+
+  var THEME_MAP = {
+    '太空': 'space', '太空站': 'space', 'space': 'space',
+    '實驗室': 'lab', 'lab': 'lab',
+    '自然': 'nature', '森林': 'nature', '戶外': 'nature', 'nature': 'nature'
+  };
+
+  // ---- 試算表欄位名稱（第一列） ----
+  var HEADER_MAP = {
+    '任務代號': 'missionId', '任務名稱': 'missionTitle', '科目': 'subject', '年級': 'grade',
+    '單元': 'unit', '任務開場': 'intro', '任務結尾': 'ending', '場景': 'theme',
+    '關卡順序': 'order', '題型': 'type', '關卡標題': 'title', '故事': 'story',
+    '題目': 'prompt', '選項': 'options', '答案': 'answer', '提示': 'hint',
+    '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image'
+  };
+
+  var LIMITS = { choice: 6, order: 8, classify: 8, switches: 6 };
+
+  function str(v) { return v === undefined || v === null ? '' : String(v).trim(); }
+
+  function splitList(v) {
+    if (Array.isArray(v)) return v;
+    return str(v).split(/\s*[|｜\n]\s*/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+
+  // ---- CSV 解析（Google 試算表「發布到網路」輸出的格式） ----
+  function parseCSV(text) {
+    text = String(text).replace(/^\uFEFF/, '');
+    var rows = [], row = [], field = '', inQuotes = false;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; } else { inQuotes = false; }
+        } else { field += c; }
+      } else if (c === '"') { inQuotes = true; }
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(field); rows.push(row); row = []; field = '';
+      } else { field += c; }
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows;
+  }
+
+  // 把試算表的每一列（一列 = 一關）組成任務
+  function rowsToData(rows) {
+    if (!rows.length) return { missions: [] };
+    var keys = rows[0].map(function (h) { var t = str(h); return HEADER_MAP[t] || t; });
+    var missions = [], byId = {}, lastId = '';
+    for (var r = 1; r < rows.length; r++) {
+      var cells = rows[r];
+      if (!cells.some(function (c) { return str(c) !== ''; })) continue;
+      var o = {};
+      keys.forEach(function (k, i) { o[k] = str(cells[i]); });
+      var id = o.missionId || o.missionTitle || lastId;
+      if (!id) id = 'mission-' + (missions.length + 1);
+      lastId = id;
+      var m = byId[id];
+      if (!m) {
+        m = byId[id] = { id: id, title: '', stages: [], _row: r + 1 };
+        missions.push(m);
+      }
+      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme'].forEach(function (pair) {
+        var p = pair.split(':'), from = p[0], to = p[1] || p[0];
+        if (!m[to] && o[from]) m[to] = o[from];
+      });
+      m.stages.push({
+        _row: r + 1, _seq: m.stages.length,
+        order: o.order, type: o.type, title: o.title, story: o.story, prompt: o.prompt,
+        options: o.options, answer: o.answer, hint: o.hint, success: o.success,
+        failMessage: o.failMessage, image: o.image
+      });
+    }
+    missions.forEach(function (m) {
+      m.stages.sort(function (a, b) {
+        var na = parseFloat(a.order), nb = parseFloat(b.order);
+        var ha = !isNaN(na), hb = !isNaN(nb);
+        if (ha && hb && na !== nb) return na - nb;
+        if (ha !== hb) return ha ? -1 : 1;
+        return a._seq - b._seq;
+      });
+    });
+    return { missions: missions };
+  }
+
+  function toBool(v) {
+    if (typeof v === 'boolean') return v;
+    var s = str(v).toLowerCase();
+    if (['開', '開啟', '打開', '接通', 'on', '1', 'true', '是', '亮', 'o'].indexOf(s) >= 0) return true;
+    if (['關', '關閉', '關上', '斷開', 'off', '0', 'false', '否', '暗', 'x'].indexOf(s) >= 0) return false;
+    return null;
+  }
+
+  // ---- 檢查一關的資料，轉成程式要用的格式 ----
+  function normalizeStage(raw, where) {
+    var errors = [], warnings = [];
+    var typeKey = str(raw.type);
+    var type = TYPE_MAP[typeKey] || TYPE_MAP[typeKey.toLowerCase()];
+    if (!type) {
+      errors.push(where + '：題型「' + typeKey + '」看不懂，請填 故事、選擇、排序、分類、開關 或 密碼。');
+      return { stage: null, errors: errors, warnings: warnings };
+    }
+    var s = {
+      type: type,
+      title: str(raw.title) || TYPE_LABEL[type],
+      story: str(raw.story),
+      prompt: str(raw.prompt),
+      hint: str(raw.hint),
+      success: str(raw.success),
+      failMessage: str(raw.failMessage),
+      image: str(raw.image)
+    };
+    var opts = splitList(raw.options !== undefined ? raw.options : (raw.items || raw.switches));
+
+    function limit(n) {
+      if (opts.length > n) {
+        warnings.push(where + '：選項最多 ' + n + ' 個，多的 ' + (opts.length - n) + ' 個沒有顯示。');
+        opts = opts.slice(0, n);
+      }
+    }
+
+    if (type === 'story') {
+      if (!s.story && !s.prompt) warnings.push(where + '：故事頁沒有內容。');
+    } else if (type === 'choice') {
+      limit(LIMITS.choice);
+      if (opts.length < 2) errors.push(where + '：選擇題至少要 2 個選項（用 | 隔開）。');
+      var a = str(raw.answer), idx = -1;
+      if (/^\d+$/.test(a)) idx = parseInt(a, 10) - 1;
+      else idx = opts.indexOf(a);
+      if (opts.length >= 2 && (idx < 0 || idx >= opts.length)) {
+        errors.push(where + '：答案「' + a + '」對不到選項。請填第幾個（1、2、3…）或和選項一模一樣的文字。');
+      }
+      s.options = opts.map(String); s.answerIndex = idx;
+    } else if (type === 'order') {
+      limit(LIMITS.order);
+      if (opts.length < 2) errors.push(where + '：排序題至少要 2 個項目，請照正確順序填，用 | 隔開。');
+      s.items = opts.map(String);
+    } else if (type === 'classify') {
+      limit(LIMITS.classify);
+      var items = [], groups = Array.isArray(raw.groups) ? raw.groups.map(str) : [];
+      opts.forEach(function (o) {
+        var text, group;
+        if (typeof o === 'object' && o) { text = str(o.text); group = str(o.group); }
+        else {
+          var p = String(o).split(/[=＝]/);
+          text = str(p[0]); group = str(p.slice(1).join('='));
+        }
+        if (!group) errors.push(where + '：「' + text + '」沒有寫分到哪一類，格式是「鐵釘=導體」。');
+        if (group && groups.indexOf(group) < 0) groups.push(group);
+        items.push({ text: text, group: group });
+      });
+      if (groups.length < 2) errors.push(where + '：分類題至少要有 2 種類別。');
+      if (groups.length > 4) errors.push(where + '：分類題最多 4 種類別。');
+      if (items.length < 2) errors.push(where + '：分類題至少要 2 張卡片。');
+      s.items = items; s.groups = groups;
+    } else if (type === 'switches') {
+      limit(LIMITS.switches);
+      if (opts.length < 1) errors.push(where + '：開關題要在「選項」寫開關名稱，用 | 隔開。');
+      var ans = Array.isArray(raw.answer) ? raw.answer : splitList(String(raw.answer || '').replace(/[,，、]/g, '|'));
+      var pattern = ans.map(toBool);
+      if (pattern.length !== opts.length || pattern.some(function (b) { return b === null; })) {
+        errors.push(where + '：開關題的答案要寫每個開關是「開」或「關」，數量要和開關一樣（例如 開|開|關）。');
+      }
+      s.switches = opts.map(String); s.pattern = pattern;
+    } else if (type === 'code') {
+      var code = str(raw.answer).replace(/\s/g, '');
+      if (!/^\d{1,8}$/.test(code)) errors.push(where + '：密碼題的答案只能是 1 到 8 位數字。');
+      s.code = code;
+    }
+    if (!s.prompt && type !== 'story') warnings.push(where + '：沒有寫題目，學生可能不知道要做什麼。');
+    return { stage: errors.length ? null : s, errors: errors, warnings: warnings };
+  }
+
+  // ---- 檢查全部任務 ----
+  function normalizeData(data) {
+    var list = Array.isArray(data) ? data : (data && data.missions) || [];
+    var out = [], problems = [];
+    list.forEach(function (m, mi) {
+      var name = str(m.title) || str(m.id) || ('第 ' + (mi + 1) + ' 個任務');
+      var mission = {
+        id: str(m.id) || ('mission-' + (mi + 1)),
+        title: str(m.title) || name,
+        subject: str(m.subject), grade: str(m.grade), unit: str(m.unit),
+        intro: str(m.intro), ending: str(m.ending),
+        theme: THEME_MAP[str(m.theme)] || THEME_MAP[str(m.theme).toLowerCase()] || 'space',
+        stages: []
+      };
+      if (!str(m.title)) problems.push({ level: 'warn', text: '「' + name + '」沒有任務名稱。' });
+      (m.stages || []).forEach(function (st, si) {
+        var where = '「' + name + '」第 ' + (si + 1) + ' 關' + (st._row ? '（試算表第 ' + st._row + ' 列）' : '');
+        var r = normalizeStage(st, where);
+        r.errors.forEach(function (t) { problems.push({ level: 'error', text: t }); });
+        r.warnings.forEach(function (t) { problems.push({ level: 'warn', text: t }); });
+        if (r.stage) mission.stages.push(r.stage);
+      });
+      if (!mission.stages.length) {
+        problems.push({ level: 'error', text: '「' + name + '」沒有可以玩的關卡，先不顯示。' });
+      } else {
+        out.push(mission);
+      }
+    });
+    return { missions: out, problems: problems };
+  }
+
+  // 自動判斷是 JSON 還是 CSV
+  function parseSource(text) {
+    var t = String(text).replace(/^\uFEFF/, '').trim();
+    if (t[0] === '{' || t[0] === '[') {
+      var j = JSON.parse(t);
+      // Apps Script 回傳的是試算表的每一列 { rows: [[...], [...]] }
+      if (j && Array.isArray(j.rows)) return rowsToData(j.rows);
+      if (j && j.error) throw new Error(j.error);
+      return j;
+    }
+    return rowsToData(parseCSV(t));
+  }
+
+  // ---- 判斷答案 ----
+  var check = {
+    choice: function (s, i) { return i === s.answerIndex; },
+    // 回傳 'next'（對，繼續）、'done'（全部排好）、'wrong'
+    orderStep: function (s, doneCount, item) {
+      if (item !== s.items[doneCount]) return 'wrong';
+      return doneCount + 1 === s.items.length ? 'done' : 'next';
+    },
+    // 回傳 { unassigned: 數量, wrong: [索引] }
+    classify: function (s, assigned) {
+      var res = { unassigned: 0, wrong: [] };
+      s.items.forEach(function (it, i) {
+        if (!assigned[i]) res.unassigned++;
+        else if (assigned[i] !== it.group) res.wrong.push(i);
+      });
+      return res;
+    },
+    switches: function (s, states) {
+      return s.pattern.every(function (b, i) { return !!states[i] === b; });
+    },
+    code: function (s, input) { return String(input) === s.code; }
+  };
+
+  // 打亂順序，而且不和原本一樣
+  function shuffled(arr, rand) {
+    rand = rand || Math.random;
+    var a = arr.slice();
+    for (var tries = 0; tries < 10; tries++) {
+      for (var i = a.length - 1; i > 0; i--) {
+        var j = Math.floor(rand() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t;
+      }
+      if (a.length < 2 || a.some(function (v, k) { return v !== arr[k]; })) break;
+    }
+    return a;
+  }
+
+  var api = {
+    TYPE_LABEL: TYPE_LABEL, parseCSV: parseCSV, rowsToData: rowsToData, normalizeStage: normalizeStage,
+    normalizeData: normalizeData, parseSource: parseSource, check: check, shuffled: shuffled
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.VRCore = api;
+})(this);

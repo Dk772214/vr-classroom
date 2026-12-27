@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    body { font: 22px/1.6 sans-serif; padding: 24px; background: #0d1530; color: #fff; }
+    button { font-size: 26px; padding: 12px 28px; border-radius: 10px; border: 0; background: #2d5fd1; color: #fff; }
+    #log { margin-top: 20px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h2>Apps Script 能不能進 VR？</h2>
+  <p>在 Quest 的瀏覽器打開這頁，按下面的按鈕。</p>
+  <button id="go">進入 VR 測試</button>
+  <div id="log"></div>
+  <script>
+    var log = function (t) { document.getElementById('log').textContent += t + '\n'; };
+    if (!navigator.xr) {
+      log('結果：這個頁面沒有 VR 功能（navigator.xr 不存在）。Apps Script 頁面不能進 VR。');
+    } else {
+      navigator.xr.isSessionSupported('immersive-vr').then(function (ok) {
+        log(ok ? '瀏覽器說支援 VR，請按按鈕確認。' : '結果：這個頁面不支援進入 VR。');
+      }).catch(function (e) { log('結果：被擋住了（' + e.name + '）。Apps Script 頁面不能進 VR。'); });
+    }
+    document.getElementById('go').onclick = function () {
+      if (!navigator.xr) return;
+      navigator.xr.requestSession('immersive-vr').then(function (session) {
+        log('結果：成功進入 VR！畫面會變綠色 3 秒後自動回來。');
+        var canvas = document.createElement('canvas');
+        var gl = canvas.getContext('webgl', { xrCompatible: true });
+        session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+        session.requestReferenceSpace('local').then(function () {
+          var draw = function () {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, session.renderState.baseLayer.framebuffer);
+            gl.clearColor(0.1, 0.7, 0.3, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+            session.requestAnimationFrame(draw);
+          };
+          session.requestAnimationFrame(draw);
+        });
+        setTimeout(function () { session.end(); }, 3000);
+      }).catch(function (e) {
+        log('結果：進不了 VR（' + e.name + '：' + e.message + '）。Apps Script 頁面不能進 VR。');
+      });
+    };
+  </script>
+</body>
+</html>
