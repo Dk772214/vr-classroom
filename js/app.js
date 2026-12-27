@@ -49,9 +49,18 @@
     while (ui.firstChild) ui.removeChild(ui.firstChild);
   }
 
-  // 用手把的握把鍵（中指那顆）拿起模型：拿著可以轉手腕看，放開就飛回原位
+  // 拿起模型：三種方法都可以
+  //  1. 按住手把側邊的握把鍵（中指那顆），不用先指著模型
+  //  2. 光線指著模型，按住扳機不放（大約半秒）
+  //  3. 按「拿到手上」按鈕（沒有手把時會拿到眼前）
+  // 拿著可以轉手腕看，放開（或再按一次按鈕）就飛回原位
   function makeGrabbable(pivot, root, handScale, say) {
-    var tw = scene.systems.tween, held = null, home = null;
+    var tw = scene.systems.tween, held = null, via = null, home = null, last = null, timer = null, quietUntil = 0;
+    var api = { onChange: null };
+    function tracked(hand) {
+      var tc = hand && hand.components && hand.components['tracked-controls'];
+      return !!(tc && tc.controller);
+    }
     function pointing(hand) {
       var rc = hand.components && hand.components.raycaster;
       return !!rc && (rc.intersectedEls || []).some(function (e) { return root.contains(e); });
@@ -59,32 +68,59 @@
     function buzz(hand) {
       try { hand.components['tracked-controls'].controller.gamepad.hapticActuators[0].pulse(0.4, 40); } catch (e) { /* 沒有震動也沒關係 */ }
     }
-    function grab(hand) {
+    function grab(hand, how) {
+      if (held || !pivot.parentNode) return;
+      var target = hand, p1 = new THREE.Vector3(0, -0.03, -0.32), scale = handScale;
+      if (!tracked(hand)) {   // 沒有手把（例如用電腦看）：拿到眼前
+        target = document.getElementById('camera'); p1 = new THREE.Vector3(0, -0.12, -0.6); scale = handScale * 1.6;
+        if (!target) return;
+      }
       var o = pivot.object3D;
       home = { parent: o.parent, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.x };
-      hand.object3D.attach(o);
-      held = hand; buzz(hand);
-      var p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x;
-      var p1 = new THREE.Vector3(0, -0.03, -0.32), q1 = new THREE.Quaternion();
-      tw.add(300, function (e) { if (held !== hand) return; o.position.lerpVectors(p0, p1, e); o.quaternion.slerpQuaternions(q0, q1, e); o.scale.setScalar(s0 + (handScale - s0) * e); });
-      if (say) say('拿起來了！轉動手腕，從各個角度看。另一隻手還是可以點部位。放開握把鍵就會放回原位。');
+      target.object3D.attach(o);
+      held = target; via = how; buzz(hand);
+      var p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x, q1 = new THREE.Quaternion();
+      tw.add(300, function (e) { if (held !== target) return; o.position.lerpVectors(p0, p1, e); o.quaternion.slerpQuaternions(q0, q1, e); o.scale.setScalar(s0 + (scale - s0) * e); });
+      if (api.onChange) api.onChange(true);
+      if (!say) return;
+      if (target !== hand) say('模型拿到你面前了。再按一次「放回去」就會放回原位。');
+      else say('拿起來了！轉動手腕，從各個角度看。' + (how === 'grip' ? '放開握把鍵' : how === 'trigger' ? '放開扳機' : '再按一次「放回去」') + '就會放回原位。');
     }
     function release() {
       if (!held || !home) return;
-      var o = pivot.object3D, h = home; held = null;
+      var o = pivot.object3D, h = home; held = null; via = null;
       h.parent.attach(o);
       var p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x;
       tw.add(400, function (e) { if (held) return; o.position.lerpVectors(p0, h.pos, e); o.quaternion.slerpQuaternions(q0, h.quat, e); o.scale.setScalar(s0 + (h.scale - s0) * e); });
+      if (api.onChange) api.onChange(false);
     }
     ['hand-right', 'hand-left'].forEach(function (id) {
       var hand = document.getElementById(id);
       if (!hand) return;
-      var down = function () { if (!held && pivot.parentNode && pointing(hand)) grab(hand); };
-      var up = function () { if (held === hand) release(); };
-      hand.addEventListener('gripdown', down); hand.addEventListener('gripup', up);
-      cleanups.push(function () { hand.removeEventListener('gripdown', down); hand.removeEventListener('gripup', up); });
+      var gripDown = function () { last = hand; grab(hand, 'grip'); };
+      var gripUp = function () { if (held === hand && via === 'grip') release(); };
+      // 有些手把只送 buttondown（第 1 顆是握把鍵），一起聽
+      var btnDown = function (ev) { if (ev.detail && ev.detail.id === 1) gripDown(); };
+      var btnUp = function (ev) { if (ev.detail && ev.detail.id === 1) gripUp(); };
+      var trigDown = function () {
+        last = hand; clearTimeout(timer);
+        if (!held && pointing(hand)) timer = setTimeout(function () { if (pointing(hand) || !held) grab(hand, 'trigger'); }, 450);
+      };
+      var trigUp = function () {
+        clearTimeout(timer);
+        if (held === hand && via === 'trigger') { release(); quietUntil = performance.now() + 400; }
+      };
+      var evs = { gripdown: gripDown, gripup: gripUp, buttondown: btnDown, buttonup: btnUp, triggerdown: trigDown, triggerup: trigUp };
+      Object.keys(evs).forEach(function (n) { hand.addEventListener(n, evs[n]); });
+      cleanups.push(function () { Object.keys(evs).forEach(function (n) { hand.removeEventListener(n, evs[n]); }); });
     });
-    cleanups.push(function () { held = null; });
+    cleanups.push(function () { clearTimeout(timer); held = null; });
+    api.grab = function (how) { grab(last || document.getElementById('hand-right'), how || 'button'); };
+    api.release = release;
+    api.held = function () { return !!held; };
+    // 按住扳機拿起來、放開的那一下不要算成點部位
+    api.quiet = function () { return !!held && via === 'trigger' || performance.now() < quietUntil; };
+    return api;
   }
   function fmtTime(ms) {
     var s = Math.round(ms / 1000);
@@ -314,9 +350,13 @@
       });
     }
     inst = mdef.build(root, { interactive: true, reveal: true, free: true, state: s.modelState, side: side, info: say, button: button, setView: setView });
-    inst.onPick = function (name) { inst.set(name); say(mdef.say[name] || name); };
+    var grabber = mdef.grab ? makeGrabbable(pivot, root, mdef.grab.scale, say) : null;
+    inst.onPick = function (name, text) {
+      if (grabber && grabber.quiet()) return;
+      inst.set(name); say(text || mdef.say[name] || name);
+    };
     if (mdef.turnsSun) World.turnSun(0);
-    if (mdef.grab) makeGrabbable(pivot, root, mdef.grab.scale, say);
+    if (mdef.ownSun && World.farSun) { World.farSun(false); cleanups.push(function () { World.farSun(true); }); }
 
     // 搖桿：右手左右轉、上下改角度，左手上下放大縮小（按鈕也可以）
     var stick = { rx: 0, ry: 0, ly: 0 };
@@ -342,7 +382,7 @@
     cleanups.push(stopStick);
 
     // 下面幾排按鈕：上面是這個模型專用的，最下面是轉動、放大、名稱
-    function row(list, y) {
+    function row(list, y, bucket) {
       var w = list.length > 5 ? 0.3 : 0.34, gap = w + 0.04, groups = {};
       list.forEach(function (b, k) {
         var x = ((k - (list.length - 1) / 2) * gap).toFixed(2), on = !!b.start;
@@ -354,12 +394,14 @@
           });
         });
         if (b.group) (groups[b.group] = groups[b.group] || []).push({ e: e, mark: function (el2, st) { setText(el2, st && b.on ? b.on : b.label); paint(el2, st ? ZONES.learn.dark : COLORS.card); } });
+        if (b.ref) b.ref(e, function (state) { mark(e, state); });
+        if (bucket) { bucket.push(e); e.setAttribute('visible', false); disable(e, true); }
       });
     }
-    var tools = inst.tools || [];
-    var top = tools.filter(function (b) { return b.row === 2; }), mid = tools.filter(function (b) { return b.row !== 2; });
-    if (top.length) row(top, 0.86);
-    if (mid.length) row(mid, 0.68);
+    var tools = (inst.tools || []).slice();
+    if (grabber) tools.push({ label: '拿到手上', on: '放回去', ref: function (e, mark) { grabber.onChange = mark; }, onPress: function () {
+      if (grabber.held()) grabber.release(); else grabber.grab('button');
+    } });
     var viewTools = [
       { label: '↺ 轉左', onPress: function () { view.yaw += 30; apply(); } },
       { label: '轉右 ↻', onPress: function () { view.yaw -= 30; apply(); } }
@@ -368,6 +410,22 @@
     viewTools.push({ label: '放大', onPress: function () { view.zoom = Math.min(2.5, +(view.zoom + 0.25).toFixed(2)); apply(); } });
     viewTools.push({ label: '縮小', onPress: function () { view.zoom = Math.max(0.5, +(view.zoom - 0.25).toFixed(2)); apply(); } });
     if (inst.labels) viewTools.push({ label: '顯示名稱', on: '藏起名稱', onPress: function (b, set) { view.labels = !view.labels; inst.labels(view.labels); set(view.labels); } });
+    if (mdef.compact) {
+      // 畫面乾淨一點：平常只留幾個主要按鈕，其他（含轉動、放大）收在「更多」裡，用搖桿也能轉
+      var mains = tools.filter(function (b) { return b.main; }), menu = [], open = false;
+      var rest = tools.filter(function (b) { return !b.main; });
+      mains.push({ label: '☰ 更多', on: '收起 ▲', onPress: function (btn, set) {
+        open = !open; set(open);
+        menu.forEach(function (e) { e.setAttribute('visible', open); disable(e, !open); });
+      } });
+      row(mains, 0.7);
+      var r2 = rest.filter(function (b) { return b.row === 2; }), r1 = rest.filter(function (b) { return b.row !== 2; }), y = 0.52;
+      [r1, r2, viewTools].forEach(function (list) { if (list.length) { row(list, y.toFixed(2), menu); y -= 0.17; } });
+      return;
+    }
+    var top = tools.filter(function (b) { return b.row === 2; }), mid = tools.filter(function (b) { return b.row !== 2; });
+    if (top.length) row(top, 0.86);
+    if (mid.length) row(mid, 0.68);
     row(viewTools, 0.5);
   }
 

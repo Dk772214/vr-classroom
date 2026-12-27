@@ -283,9 +283,12 @@
       if (t.wall) { this.wall.setAttribute('material', t.wall()); this.ceiling.setAttribute('material', t.ceiling()); }
       this.floor.setAttribute('material', t.floor());
       this.setLight(t.light || DEFAULT_LIGHT);
-      if (this.sunPivot) this.sunPivot.setAttribute('rotation', '0 0 0');
+      if (this.sunPivot) { this.sunPivot.setAttribute('rotation', '0 0 0'); this.sunPivot.setAttribute('visible', true); }
       this.showRoom(true);
     },
+
+    // 遠方的大太陽要不要出現（日地月模型自己有太陽，就先藏起來）
+    farSun: function (on) { if (this.sunPivot) this.sunPivot.setAttribute('visible', on !== false); },
 
     // 外太空的太陽繞地球中心轉 deg 度（光的方向跟著轉）
     turnSun: function (deg) {

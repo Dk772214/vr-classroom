@@ -1,5 +1,5 @@
 /*
- * models.js：學習任務用的 3D 模型（月相、昆蟲、太陽位置）。
+ * models.js：學習任務用的 3D 模型（月相、日地月、昆蟲、太陽位置、電路實驗台）。
  * 全部用簡單的幾何形狀組成，不用下載模型檔，Quest 瀏覽器跑得動。
  * 關卡在「模型」欄填 月相、昆蟲 或 太陽位置 就會出現。
  *
@@ -154,8 +154,8 @@
     center: { pos: '0 1.15 -1.45', scale: 1 },
     side: { pos: '-1.45 1.2 -1.5', scale: 0.7 },   // 不旋轉：太陽光固定從右邊（+X）來
     free: { pos: '0 1.15 -1.45', scale: 1 },       // 自由觀察：繞地球中心轉，太陽跟著一起轉
-    tilt: true, turnsSun: true, presets: true,
-    states: MOON_STATES, say: MOON_SAY,
+    tilt: true, turnsSun: true, presets: true, compact: true,
+    states: MOON_STATES, views: ['從上面看'], say: MOON_SAY,
     build: function (root, o) {
       var R = 0.45, inst = { onPick: null }, angle = 0, auto = null, lastCard = -99;
       mk(root, { 'cv-sphere': 'radius: 0.13; kind: earth' });
@@ -201,9 +201,8 @@
         var step = function (d) { var i = (Math.round(angle / 45) + d + 8) % 8; inst.set(MOON_STATES[i]); if (o.info) o.info(MOON_SAY[MOON_STATES[i]]); };
         var speeds = [1, 2, 4], sp = 0, big = false, days = 0;
         inst.tools = [
-          { label: '◀ 月亮', onPress: function () { step(-1); } },
-          { label: '月亮 ▶', onPress: function () { step(1); } },
-          { label: '▶ 自動播放', on: '❚❚ 暫停', onPress: function (btn, set) {
+          { main: true, label: '◀ 月亮', onPress: function () { step(-1); } },
+          { main: true, label: '▶ 自動播放', on: '❚❚ 暫停', onPress: function (btn, set) {
             if (auto) { stopAuto(); set(false); angle = angle % 360; if (o.info) o.info(MOON_SAY[nearestPhase(angle)]); return; }
             set(true); if (o.info) o.info('月亮繞地球轉一圈大約 29.5 天（這裡加快了）。看右邊小卡的月亮怎麼變。');
             auto = everyFrame(root, function (dt) {
@@ -212,9 +211,10 @@
               if (d !== days && o.info) { days = d; o.info('第 ' + (d + 1) + ' 天左右：' + MOON_SAY[nearestPhase(angle)]); }
             });
           } },
+          { main: true, label: '月亮 ▶', onPress: function () { step(1); } },
           { label: '速度 1 倍', onPress: function (btn) { sp = (sp + 1) % speeds.length; btn.setAttribute('ui-panel', 'text', '速度 ' + speeds[sp] + ' 倍'); } },
-          { row: 2, group: 'view', label: '從上面看', on: '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 85 }); set(true); if (o.info) o.info('從上面看：月亮被照亮的一面一直朝著右邊的太陽。'); } },
-          { row: 2, group: 'view', label: '從側面看', on: '從側面看', start: true, onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 0 }); set(true); } },
+          { row: 2, group: 'view', label: '從上面看', on: '從上面看', start: o.state === '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 85 }); set(true); if (o.info) o.info('從上面看：月亮被照亮的一面一直朝著右邊的太陽。'); } },
+          { row: 2, group: 'view', label: '從側面看', on: '從側面看', start: o.state !== '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 0 }); set(true); } },
           { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
             big = !big; set(big);
             if (card) { card.object3D.scale.setScalar(big ? 1.6 : 1); card.object3D.position.set(big ? -0.25 : 0, big ? 0.1 : 0, big ? 0.15 : 0); }
@@ -224,12 +224,142 @@
       }
       var st = MOON_STATES.indexOf(o.state);
       angle = st < 0 ? 0 : st * 45; place(angle);
+      if (o.free && o.state === '從上面看' && o.setView) o.setView({ tilt: 85 });
       if (card) card.setAttribute('phase-card', { angle: angle, name: MOON_STATES[st < 0 ? 0 : st] });
       return inst;
     }
   };
 
-  // ---------- 昆蟲：放大的蜜蜂，點一點認識頭、胸、腹、腳、觸角、翅膀 ----------
+  // 被太陽照亮一半的球（日地月模型用）：亮面一定朝向太陽那顆球，跟場景的燈光無關
+  AFRAME.registerComponent('sunlit-sphere', {
+    schema: { radius: { default: 0.05 }, kind: { default: 'moon' }, night: { default: 0.1 } },
+    init: function () {
+      var tex = new THREE.CanvasTexture(this.data.kind === 'earth' ? earthCanvas() : moonCanvas());
+      this.mat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: tex }, sun: { value: new THREE.Vector3() }, night: { value: this.data.night } },
+        vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vW;\n' +
+          'void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * w; }',
+        fragmentShader: 'uniform sampler2D map; uniform vec3 sun; uniform float night; varying vec2 vUv; varying vec3 vN; varying vec3 vW;\n' +
+          'void main() { float d = dot(normalize(vN), normalize(sun - vW)); float k = mix(night, 1.0, smoothstep(-0.04, 0.08, d)); gl_FragColor = vec4(texture2D(map, vUv).rgb * k, 1.0); }'
+      });
+      this.mesh = new THREE.Mesh(new THREE.SphereGeometry(this.data.radius, 32, 20), this.mat);
+      this.el.setObject3D('mesh', this.mesh);
+    },
+    tick: function () { if (this.sunObj) this.sunObj.getWorldPosition(this.mat.uniforms.sun.value); },
+    remove: function () { this.el.removeObject3D('mesh'); this.mesh.geometry.dispose(); this.mat.uniforms.map.value.dispose(); this.mat.dispose(); }
+  });
+
+  // ---------- 日地月：太陽在中間，地球繞太陽公轉、自己自轉，月亮繞地球公轉 ----------
+  // 時間比例是真的：地球自轉 1 天、月亮繞地球 27.3 天（月相 29.5 天）、地球繞太陽 365 天。大小和距離沒有照比例。
+  var YEAR = 365.25, SIDEREAL = 27.32, SYNODIC = 29.53;
+  M.orrery = {
+    free: { pos: '0 1.1 -1.65', scale: 1 },
+    center: { pos: '0 1.1 -1.65', scale: 1 },
+    side: { pos: '-1.45 1.2 -1.5', scale: 0.6 },
+    tilt: true, presets: true, compact: true, ownSun: true,
+    states: MOON_STATES, say: MOON_SAY,
+    build: function (root, o) {
+      var inst = { onPick: null }, RE = 0.7, RM = 0.2, t = 0, play = null, beamOn = true, big = false, lastCard = -99, lastDay = -1;
+      var speeds = [1, 3, 7], sp = 0;
+      var sun = mk(root, { geometry: 'primitive: sphere; radius: 0.11; segmentsWidth: 24; segmentsHeight: 16', material: 'shader: flat; color: #fff1b0' });
+      mk(root, { geometry: 'primitive: sphere; radius: 0.17; segmentsWidth: 16; segmentsHeight: 10', material: 'shader: flat; color: #ffc94a; transparent: true; opacity: 0.25; depthWrite: false' });
+      label(root, '0 0.2 0', '太陽', 0.16);
+      mk(root, { geometry: 'primitive: torus; radius: ' + RE + '; radiusTubular: 0.003; segmentsTubular: 96; segmentsRadial: 4', rotation: '90 0 0', material: 'shader: flat; color: #6a7aa8; transparent: true; opacity: 0.6' });
+      mk(root, { position: '0 -0.12 ' + (RE + 0.22), 'ui-panel': { text: '地球繞太陽轉一圈：一年', width: 0.5, height: 0.065, fontSize: 24, bg: '#0d1530', opacity: 0.6 } });
+      // 陽光：從太陽照向地球的一道光
+      var beam = mk(root, {});
+      mk(beam, { geometry: 'primitive: plane; width: ' + (RE - 0.2).toFixed(2) + '; height: 0.12', position: ((RE + 0.12) / 2 - 0.02).toFixed(3) + ' 0 0', rotation: '-90 0 0', material: 'shader: flat; color: #ffd36a; transparent: true; opacity: 0.16; side: double; depthWrite: false' });
+      [0.3, 0.45].forEach(function (x) {
+        mk(beam, { geometry: 'primitive: cone; radiusBottom: 0.025; radiusTop: 0; height: 0.06; segmentsRadial: 8', position: x + ' 0 0', rotation: '0 0 -90', material: 'shader: flat; color: #ffd36a; transparent: true; opacity: 0.6' });
+      });
+      var beamLabel = label(root, '0 0.07 0', '陽光', 0.13);
+      // 地球（自轉軸斜 23.5 度）和繞著它的月亮
+      var eg = mk(root, {});
+      var tiltEl = mk(eg, { rotation: '0 0 23.5' });
+      var spin = mk(tiltEl, {});
+      var earth = mk(spin, { 'sunlit-sphere': 'radius: 0.07; kind: earth; night: 0.12' });
+      // 臺灣（北緯 25 度）上的小紅點，轉到亮的一面就是白天
+      var tw = mk(spin, { position: (0.072 * Math.cos(25 * Math.PI / 180)).toFixed(4) + ' ' + (0.072 * Math.sin(25 * Math.PI / 180)).toFixed(4) + ' 0' });
+      mk(tw, { geometry: 'primitive: sphere; radius: 0.009; segmentsWidth: 8; segmentsHeight: 6', material: 'shader: flat; color: #ff4d4d' });
+      var twLabel = label(tw, '0.05 0.03 0', '臺灣', 0.11); twLabel.setAttribute('visible', false);
+      mk(tiltEl, { geometry: 'primitive: cylinder; radius: 0.002; height: 0.2; segmentsRadial: 6', material: 'shader: flat; color: #cfd8ff' });
+      label(eg, '0 0.13 0', '地球', 0.14);
+      mk(eg, { geometry: 'primitive: torus; radius: ' + RM + '; radiusTubular: 0.002; segmentsTubular: 64; segmentsRadial: 4', rotation: '90 0 0', material: 'shader: flat; color: #9aa6c8; transparent: true; opacity: 0.6' });
+      var mg = mk(eg, {});
+      var moonSpin = mk(mg, {});
+      var moon = mk(moonSpin, { 'sunlit-sphere': 'radius: 0.03; kind: moon; night: 0.08' });
+      // 月亮永遠用同一面（綠點那面）對著地球
+      mk(moonSpin, { geometry: 'primitive: sphere; radius: 0.006; segmentsWidth: 6; segmentsHeight: 4', position: '-0.03 0 0', material: 'shader: flat; color: #57e389' });
+      label(mg, '0 0.07 0', '月亮', 0.14);
+      [earth, moon].forEach(function (e) {
+        var c = e.components && e.components['sunlit-sphere'];
+        if (c) c.sunObj = sun.object3D; else e.addEventListener('componentinitialized', function () { if (e.components['sunlit-sphere']) e.components['sunlit-sphere'].sunObj = sun.object3D; });
+      });
+      var card = o.side ? mk(o.side, { 'phase-card': { angle: 0, name: '新月', show: true } }) : null;
+      var E0 = -Math.PI / 2;   // 一開始地球在靠近學生的那一邊
+      var st = MOON_STATES.indexOf(o.state), M0 = E0 + Math.PI + (st < 0 ? 0 : st * 45) * Math.PI / 180;
+      function phaseAt(tt) {
+        var e = E0 + 2 * Math.PI * tt / YEAR, m = M0 + 2 * Math.PI * tt / SIDEREAL;
+        return ((((m - e - Math.PI) * 180 / Math.PI) % 360) + 360) % 360;
+      }
+      function show(tt) {
+        t = tt;
+        var e = E0 + 2 * Math.PI * t / YEAR, m = M0 + 2 * Math.PI * t / SIDEREAL;
+        eg.object3D.position.set(Math.cos(e) * RE, 0, -Math.sin(e) * RE);
+        beam.object3D.rotation.y = e;
+        beamLabel.object3D.position.set(Math.cos(e) * 0.4, 0.07, -Math.sin(e) * 0.4);
+        mg.object3D.position.set(Math.cos(m) * RM, 0, -Math.sin(m) * RM);
+        moonSpin.object3D.rotation.y = m;   // 自轉一圈的時間和繞地球一圈一樣
+        spin.object3D.rotation.y = 2 * Math.PI * t;   // 一天自轉一圈
+        var a = phaseAt(t);
+        if (card && Math.abs(a - lastCard) >= 2) { lastCard = a; card.setAttribute('phase-card', { angle: a, name: nearestPhase(a) }); }
+      }
+      function describe() {
+        var a = phaseAt(t), day = Math.floor(a / 360 * SYNODIC);
+        return '月相第 ' + (day + 1) + ' 天左右：' + MOON_SAY[nearestPhase(a)];
+      }
+      function stopPlay() { if (play) { play(); play = null; } }
+      inst.set = function (name) {
+        var i = MOON_STATES.indexOf(name); if (i < 0) return;
+        stopPlay();
+        var want = i * 45, d = ((want - phaseAt(t)) % 360 + 360) % 360, from = t, to = t + d / 360 * SYNODIC;
+        animate(Math.max(250, d * 5), function (k) { show(from + (to - from) * k); });
+      };
+      inst.reveal = function () {};
+      inst.labels = function (on) { twLabel.setAttribute('visible', on); };
+      if (o.free) {
+        var step = function (dd) { stopPlay(); var from = t, to = Math.max(0, t + dd); animate(400, function (k) { show(from + (to - from) * k); }, function () { if (o.info) o.info(describe()); }); };
+        inst.tools = [
+          { main: true, label: '◀ 一週', onPress: function () { step(-SYNODIC / 4); } },
+          { main: true, label: '▶ 播放', on: '❚❚ 暫停', onPress: function (btn, set) {
+            if (play) { stopPlay(); set(false); if (o.info) o.info(describe()); return; }
+            set(true); if (o.info) o.info('一秒大約是 ' + speeds[sp] + ' 天。地球一天自轉一圈，月亮大約一個月繞地球一圈，地球一年繞太陽一圈。');
+            play = everyFrame(root, function (dt) {
+              show(t + dt * speeds[sp]);
+              var day = Math.floor(phaseAt(t) / 360 * SYNODIC);
+              if (day !== lastDay && o.info) { lastDay = day; if (day % 3 === 0) o.info(describe()); }
+            });
+          } },
+          { main: true, label: '一週 ▶', onPress: function () { step(SYNODIC / 4); } },
+          { label: '速度 1 天/秒', onPress: function (btn) { sp = (sp + 1) % speeds.length; btn.setAttribute('ui-panel', 'text', '速度 ' + speeds[sp] + ' 天/秒'); } },
+          { label: '陽光', on: '陽光', start: true, onPress: function (btn, set) { beamOn = !beamOn; beam.setAttribute('visible', beamOn); beamLabel.setAttribute('visible', beamOn); set(beamOn); } },
+          { row: 2, group: 'view', label: '從上面看', on: '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 85 }); set(true); if (o.info) o.info('從上面看：月亮和地球都是朝太陽的那一半亮、另一半暗。'); } },
+          { row: 2, group: 'view', label: '斜斜的看', on: '斜斜的看', start: true, onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 35 }); set(true); } },
+          { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
+            big = !big; set(big);
+            if (card) { card.object3D.scale.setScalar(big ? 1.6 : 1); card.object3D.position.set(big ? -0.25 : 0, big ? 0.1 : 0, big ? 0.15 : 0); }
+            if (o.info) o.info(big ? '右邊放大的是站在地球上抬頭看到的月亮。' : '');
+          } }
+        ];
+        if (o.setView) o.setView({ tilt: 35 });
+      }
+      show(0);
+      if (card) card.setAttribute('phase-card', { angle: phaseAt(0), name: nearestPhase(phaseAt(0)) });
+      return inst;
+    }
+  };
+
+  // ---------- 昆蟲：放大的蜜蜂和螞蟻（工蟻），點一點認識頭、胸、腹、腳、觸角、翅膀 ----------
   var BEE_SAY = {
     '頭': '頭：有一對觸角、一對大大的複眼，還有吃東西用的口器。',
     '胸': '胸：昆蟲的腳和翅膀都長在胸部。',
@@ -238,93 +368,176 @@
     '觸角': '觸角：一對，長在頭上，可以聞味道、感覺四周。',
     '翅膀': '翅膀：蜜蜂有兩對翅膀，也長在胸部。'
   };
+  var ANT_SAY = {
+    '頭': '螞蟻的頭：有一對觸角、一對小小的複眼，前面還有一對大顎，可以咬東西、搬東西。',
+    '胸': '螞蟻的胸：六隻腳都長在胸部。工蟻沒有翅膀，所以胸上看不到翅膀。',
+    '腹': '螞蟻的腹：前面有細細的「腰」，後面是圓圓的一大段。',
+    '腳': '螞蟻的腳：三對，一共六隻，都長在胸部，又細又長，跑得很快。',
+    '觸角': '螞蟻的觸角：一對，中間彎一個角，像手肘一樣，可以聞味道、和同伴溝通。'
+  };
+  var INSECT_VIEWS = ['蜜蜂', '螞蟻', '比一比'];
+  var COMPARE_SAY = '比一比：蜜蜂和螞蟻的身體都分成頭、胸、腹，都有六隻腳、一對觸角，所以都是昆蟲。蜜蜂有兩對翅膀，工蟻沒有翅膀。';
+  var ANT_INFO = '這是螞蟻（工蟻）。牠沒有翅膀，但身體一樣分成頭、胸、腹，也有六隻腳和一對觸角，所以也是昆蟲。';
   M.insect = {
     center: { pos: '0 0 -2.35', scale: 1.35 },
     side: { pos: '-1.55 0.62 -1.55', scale: 0.62, rot: '0 40 0' },
     free: { pos: '0 0.85 -2.1', scale: 1.3, offset: '0.13 -0.73 0' },   // 繞身體中心轉
-    tilt: true, grab: { scale: 0.15 },   // 學習區可以用手把的握把鍵拿起來
-    states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'], say: BEE_SAY,
+    tilt: true, grab: { scale: 0.15 },   // 學習區可以拿起來（握把鍵、按住扳機或「拿到手上」按鈕）
+    states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'], views: INSECT_VIEWS, say: BEE_SAY,
     build: function (root, o) {
-      var inst = { onPick: null }, parts = {}, labels = {}, labelEls = {}, picked = {}, showAll = false, apart = false;
+      var inst = { onPick: null }, bugs = {}, showAll = false, apart = false, kind = 'bee', picked = null;
       if (o.free) {   // 停在一片葉子上
         mk(root, { geometry: 'primitive: circle; radius: 0.9; segments: 20', rotation: '-90 0 0', scale: '1.4 0.8 1', position: '0 -0.01 0', material: 'color: #5d9c3c; roughness: 0.9; side: double; flatShading: true' });
       }
-      var body = mk(root, { rotation: '0 -12 0' });   // 稍微轉一點，看得到兩邊的腳
-      function part(name, labelPos) {
-        var g = mk(body, {}); parts[name] = g; labels[name] = labelPos;
-        if (o.interactive) {
-          g.setAttribute('class', 'clickable');
-          g.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); if (inst.onPick) inst.onPick(name); });
-          g.addEventListener('mouseenter', function () { glow(name, '#3a3000'); });
-          g.addEventListener('mouseleave', function () { glow(name, picked[name] ? '#5a4600' : '#000000'); });
-        }
-        return g;
+      // 做一隻昆蟲：parts 是可以點的部位，labels 是名稱牌的位置
+      function makeBug(name, say) {
+        var b = { g: mk(root, {}), parts: {}, labels: {}, labelEls: {}, say: say, name: name };
+        b.body = mk(b.g, { rotation: '0 -12 0' });   // 稍微轉一點，看得到兩邊的腳
+        b.part = function (pn, labelPos) {
+          var g = mk(b.body, {}); b.parts[pn] = g; b.labels[pn] = labelPos;
+          if (o.interactive) {
+            g.setAttribute('class', 'clickable');
+            g.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); if (inst.onPick) inst.onPick(pn, say[pn]); });
+            g.addEventListener('mouseenter', function () { glow(b, pn, '#3a3000'); });
+            g.addEventListener('mouseleave', function () { glow(b, pn, picked === pn ? '#5a4600' : '#000000'); });
+          }
+          return g;
+        };
+        bugs[name] = b;
+        return b;
       }
-      function glow(name, c) {
-        (parts[name].querySelectorAll ? parts[name].querySelectorAll('[geometry]') : []).forEach(function (e) { e.setAttribute('material', 'emissive', c); });
+      function glow(b, pn, c) {
+        if (!b.parts[pn]) return;
+        (b.parts[pn].querySelectorAll ? b.parts[pn].querySelectorAll('[geometry]') : []).forEach(function (e) { e.setAttribute('material', 'emissive', c); });
       }
-      function showLabel(name, on) {
-        if (!labelEls[name] && on) labelEls[name] = mk(parts[name], { position: labels[name].join(' '), 'ui-panel': { text: name, width: 0.26, height: 0.11, fontSize: 40, bold: true, bg: '#5a3f00', color: '#fff3c4', border: '#ffd36a' } });
-        if (labelEls[name]) labelEls[name].setAttribute('visible', on);
+      function showLabel(b, pn, on) {
+        if (!b.labelEls[pn] && on) b.labelEls[pn] = mk(b.parts[pn], { position: b.labels[pn].join(' '), 'ui-panel': { text: pn, width: 0.26, height: 0.11, fontSize: 40, bold: true, bg: '#5a3f00', color: '#fff3c4', border: '#ffd36a' } });
+        if (b.labelEls[pn]) b.labelEls[pn].setAttribute('visible', on);
       }
       var Y = 0.56;
-      var head = part('頭', [-0.72, Y + 0.3, 0]);
+
+      // 蜜蜂
+      var bee = makeBug('bee', BEE_SAY);
+      var head = bee.part('頭', [-0.72, Y + 0.3, 0]);
       mk(head, { geometry: 'primitive: sphere; radius: 0.17; segmentsWidth: 14; segmentsHeight: 10', position: '-0.64 ' + Y + ' 0', scale: '0.9 1 1', material: 'color: #3b2a1a; roughness: 0.7' });
       [-1, 1].forEach(function (s) {
         mk(head, { geometry: 'primitive: sphere; radius: 0.08; segmentsWidth: 10; segmentsHeight: 8', position: '-0.69 ' + (Y + 0.05) + ' ' + (0.11 * s), scale: '0.7 1.3 0.6', material: 'color: #15130f; roughness: 0.3; metalness: 0.2' });
       });
       mk(head, { geometry: 'primitive: cone; radiusBottom: 0.03; radiusTop: 0.005; height: 0.1; segmentsRadial: 6', position: '-0.78 ' + (Y - 0.12) + ' 0', rotation: '0 0 150', material: 'color: #2a1d10' });
-      var ant = part('觸角', [-0.95, Y + 0.48, 0]);
+      var ant = bee.part('觸角', [-0.95, Y + 0.48, 0]);
       [-1, 1].forEach(function (s) {
         var a0 = [-0.72, Y + 0.12, 0.05 * s], a1 = [-0.86, Y + 0.32, 0.12 * s], a2 = [-1.02, Y + 0.38, 0.2 * s];
         seg(ant, a0, a1, 0.012, '#2a1d10'); seg(ant, a1, a2, 0.01, '#2a1d10');
         mk(ant, { geometry: 'primitive: sphere; radius: 0.018; segmentsWidth: 6; segmentsHeight: 4', position: a2.join(' '), material: 'color: #2a1d10' });
       });
-      var thorax = part('胸', [-0.28, Y + 0.38, 0]);
+      var thorax = bee.part('胸', [-0.28, Y + 0.38, 0]);
       mk(thorax, { geometry: 'primitive: sphere; radius: 0.21; segmentsWidth: 14; segmentsHeight: 10', position: '-0.28 ' + Y + ' 0', scale: '1.15 1 1', material: 'color: #8a5a2b; roughness: 1' });
-      var abd = part('腹', [0.4, Y + 0.38, 0]);
+      var abd = bee.part('腹', [0.4, Y + 0.38, 0]);
       mk(abd, { geometry: 'primitive: sphere; radius: 1; segmentsWidth: 16; segmentsHeight: 10', position: '0.33 ' + (Y - 0.03) + ' 0', scale: '0.42 0.27 0.27', material: 'color: #f0b429; roughness: 0.8' });
       [0.18, 0.32, 0.46].forEach(function (x) {
         var dx = x - 0.33, rr = 0.272 * Math.sqrt(Math.max(0.05, 1 - (dx / 0.42) * (dx / 0.42)));
         mk(abd, { geometry: 'primitive: torus; radius: ' + rr.toFixed(3) + '; radiusTubular: 0.03; segmentsTubular: 20; segmentsRadial: 5', position: x + ' ' + (Y - 0.03) + ' 0', rotation: '0 90 0', material: 'color: #2a1d10; roughness: 0.9' });
       });
       mk(abd, { geometry: 'primitive: cone; radiusBottom: 0.035; radiusTop: 0.003; height: 0.1; segmentsRadial: 6', position: '0.78 ' + (Y - 0.03) + ' 0', rotation: '0 0 -90', material: 'color: #2a1d10' });
-      var legs = part('腳', [-0.1, 0.15, 0.62]);
+      var legs = bee.part('腳', [-0.1, 0.15, 0.62]);
       [[-0.38, -0.16], [-0.28, 0], [-0.18, 0.18]].forEach(function (L) {
         [-1, 1].forEach(function (s) {
           var hip = [L[0], Y - 0.12, 0.1 * s], knee = [L[0] + L[1] * 0.6, Y + 0.02, 0.36 * s], foot = [L[0] + L[1], 0.01, 0.52 * s];
           seg(legs, hip, knee, 0.022, '#3b2a1a'); seg(legs, knee, foot, 0.017, '#3b2a1a');
         });
       });
-      var wings = part('翅膀', [-0.05, Y + 0.62, 0]);
+      var wings = bee.part('翅膀', [-0.05, Y + 0.62, 0]);
       [-1, 1].forEach(function (s) {
         mk(wings, { geometry: 'primitive: circle; radius: 0.3; segments: 16', position: '0.02 ' + (Y + 0.3) + ' ' + (0.2 * s), rotation: (s * 62) + ' ' + (s * 8) + ' 0', scale: '1.25 0.42 1', material: 'color: #dfefff; transparent: true; opacity: 0.45; side: double; roughness: 0.2' });
         mk(wings, { geometry: 'primitive: circle; radius: 0.2; segments: 14', position: '0.12 ' + (Y + 0.24) + ' ' + (0.17 * s), rotation: (s * 55) + ' ' + (s * -10) + ' 0', scale: '1.2 0.4 1', material: 'color: #dfefff; transparent: true; opacity: 0.4; side: double; roughness: 0.2' });
       });
+      bee.move = function (k) { head.object3D.position.x = -0.3 * k; ant.object3D.position.x = -0.3 * k; abd.object3D.position.x = 0.3 * k; };
+
+      // 螞蟻（工蟻）：只在學習區出現。大大的頭、細長的胸、細腰、圓圓的腹，沒有翅膀
+      if (o.free) {
+        var ANT_C = '#3a1d12', ANT_D = '#22110a', AY = 0.4;
+        var mt = makeBug('ant', ANT_SAY);
+        var ah = mt.part('頭', [-0.66, AY + 0.3, 0]);
+        mk(ah, { geometry: 'primitive: sphere; radius: 0.15; segmentsWidth: 14; segmentsHeight: 10', position: '-0.62 ' + AY + ' 0', scale: '1 0.9 0.95', material: 'color: ' + ANT_C + '; roughness: 0.45; metalness: 0.1' });
+        [-1, 1].forEach(function (s) {
+          mk(ah, { geometry: 'primitive: sphere; radius: 0.04; segmentsWidth: 8; segmentsHeight: 6', position: '-0.68 ' + (AY + 0.04) + ' ' + (0.12 * s), material: 'color: #0d0705; roughness: 0.2; metalness: 0.3' });
+          // 大顎：一對往前彎的小鉗子
+          seg(ah, [-0.74, AY - 0.06, 0.05 * s], [-0.86, AY - 0.08, 0.06 * s], 0.016, ANT_D);
+          seg(ah, [-0.86, AY - 0.08, 0.06 * s], [-0.9, AY - 0.08, 0.01 * s], 0.013, ANT_D);
+        });
+        var aa = mt.part('觸角', [-0.95, AY + 0.42, 0]);
+        [-1, 1].forEach(function (s) {
+          // 螞蟻的觸角像手肘一樣彎一個角
+          var b0 = [-0.7, AY + 0.1, 0.05 * s], b1 = [-0.76, AY + 0.34, 0.14 * s], b2 = [-0.98, AY + 0.3, 0.24 * s];
+          seg(aa, b0, b1, 0.011, ANT_D); seg(aa, b1, b2, 0.01, ANT_D);
+          mk(aa, { geometry: 'primitive: sphere; radius: 0.016; segmentsWidth: 6; segmentsHeight: 4', position: b2.join(' '), material: 'color: ' + ANT_D });
+        });
+        var at = mt.part('胸', [-0.26, AY + 0.3, 0]);
+        mk(at, { geometry: 'primitive: sphere; radius: 1; segmentsWidth: 14; segmentsHeight: 10', position: '-0.3 ' + (AY + 0.02) + ' 0', scale: '0.2 0.1 0.09', material: 'color: ' + ANT_C + '; roughness: 0.5' });
+        mk(at, { geometry: 'primitive: sphere; radius: 1; segmentsWidth: 12; segmentsHeight: 8', position: '-0.14 ' + (AY + 0.04) + ' 0', scale: '0.1 0.08 0.075', material: 'color: ' + ANT_C + '; roughness: 0.5' });
+        var ab = mt.part('腹', [0.3, AY + 0.36, 0]);
+        // 細腰（一個小小的節）和圓圓的一大段
+        mk(ab, { geometry: 'primitive: sphere; radius: 0.045; segmentsWidth: 10; segmentsHeight: 8', position: '-0.01 ' + (AY + 0.06) + ' 0', scale: '0.8 1.2 0.8', material: 'color: ' + ANT_C + '; roughness: 0.5' });
+        mk(ab, { geometry: 'primitive: sphere; radius: 1; segmentsWidth: 16; segmentsHeight: 10', position: '0.26 ' + (AY + 0.06) + ' 0', scale: '0.24 0.19 0.18', material: 'color: ' + ANT_D + '; roughness: 0.35; metalness: 0.15' });
+        [0.16, 0.27, 0.37].forEach(function (x) {
+          var dx = x - 0.26, rr = 0.185 * Math.sqrt(Math.max(0.05, 1 - (dx / 0.24) * (dx / 0.24)));
+          mk(ab, { geometry: 'primitive: torus; radius: ' + rr.toFixed(3) + '; radiusTubular: 0.008; segmentsTubular: 20; segmentsRadial: 4', position: x + ' ' + (AY + 0.06) + ' 0', rotation: '0 90 0', material: 'color: #5a3322; roughness: 0.6' });
+        });
+        var al = mt.part('腳', [-0.2, 0.12, 0.7]);
+        [[-0.36, -0.28], [-0.26, 0.02], [-0.16, 0.32]].forEach(function (L) {
+          [-1, 1].forEach(function (s) {
+            var hip = [L[0], AY - 0.06, 0.06 * s], knee = [L[0] + L[1] * 0.45, AY + 0.14, 0.38 * s], foot = [L[0] + L[1], 0.01, 0.62 * s];
+            seg(al, hip, knee, 0.014, ANT_C); seg(al, knee, foot, 0.011, ANT_C);
+          });
+        });
+        mt.move = function (k) { ah.object3D.position.x = -0.3 * k; aa.object3D.position.x = -0.3 * k; ab.object3D.position.x = 0.3 * k; };
+        // 比一比的時候，頭上的名牌
+        bee.tag = mk(bee.g, { position: '-0.1 1.35 0', visible: false, 'ui-panel': { text: '蜜蜂：有翅膀', width: 0.9, height: 0.2, fontSize: 64, bold: true, bg: '#3a2a00', color: '#ffe9a8', border: '#ffd36a' } });
+        mt.tag = mk(mt.g, { position: '-0.1 1.35 0', visible: false, 'ui-panel': { text: '螞蟻：沒有翅膀', width: 0.9, height: 0.2, fontSize: 64, bold: true, bg: '#2a1410', color: '#ffd9c8', border: '#ff9f80' } });
+      }
+
+      function arrange(k) {   // 換成蜜蜂、螞蟻或兩隻一起
+        kind = k;
+        var both = k === 'both';
+        Object.keys(bugs).forEach(function (n) {
+          var b = bugs[n], on = both || n === k;
+          b.g.setAttribute('visible', on);
+          b.g.object3D.position.set(both ? (n === 'bee' ? -0.68 : 0.7) : 0, 0, both ? 0.05 : 0);
+          b.g.object3D.scale.setScalar(both ? 0.55 : 1);
+          if (b.tag) b.tag.setAttribute('visible', both);
+          Object.keys(b.parts).forEach(function (pn) { b.parts[pn].setAttribute('class', on && o.interactive ? 'clickable' : ''); });
+        });
+      }
+      function forEachBug(fn) { Object.keys(bugs).forEach(function (n) { fn(bugs[n]); }); }
       var reveal = !!o.reveal;
-      inst.set = function (name) {
-        if (!parts[name]) return;
-        Object.keys(picked).forEach(function (n) { if (n !== name) { picked[n] = false; glow(n, '#000000'); if (!showAll) showLabel(n, false); } });
-        picked[name] = true; glow(name, '#5a4600');
-        if (reveal) showLabel(name, true);
+      inst.set = function (pn) {
+        picked = pn;
+        forEachBug(function (b) {
+          Object.keys(b.parts).forEach(function (n) { if (n !== pn) { glow(b, n, '#000000'); if (!showAll) showLabel(b, n, false); } });
+          if (b.parts[pn]) { glow(b, pn, '#5a4600'); if (reveal) showLabel(b, pn, true); }
+        });
       };
       inst.reveal = function (on) { reveal = on; };
-      inst.labels = function (on) { showAll = on; Object.keys(parts).forEach(function (n) { showLabel(n, on || picked[n]); }); };
+      inst.labels = function (on) { showAll = on; forEachBug(function (b) { Object.keys(b.parts).forEach(function (n) { showLabel(b, n, on || picked === n); }); }); };
       if (o.free) {
         // 拆開：頭往前、腹往後，看清楚身體分三部分，腳和翅膀跟著胸部
         var moveOut = function (on) {
           var from = apart ? 1 : 0, to = on ? 1 : 0; apart = on;
-          animate(500, function (e) {
-            var k = from + (to - from) * e;
-            head.object3D.position.x = -0.3 * k; ant.object3D.position.x = -0.3 * k; abd.object3D.position.x = 0.3 * k;
-          });
+          animate(500, function (e) { var k = from + (to - from) * e; forEachBug(function (b) { b.move(k); }); });
         };
+        var pick = function (k, text) { return function (btn, set) { arrange(k); set(true); if (o.info) o.info(text); }; };
+        var start = o.state === '螞蟻' ? 'ant' : o.state === '比一比' ? 'both' : 'bee';
         inst.tools = [
+          { row: 2, group: 'bug', label: '蜜蜂', on: '蜜蜂', start: start === 'bee', onPress: pick('bee', '這是蜜蜂。牠有兩對翅膀，長在胸部。') },
+          { row: 2, group: 'bug', label: '螞蟻', on: '螞蟻', start: start === 'ant', onPress: pick('ant', ANT_INFO) },
+          { row: 2, group: 'bug', label: '比一比', on: '比一比', start: start === 'both', onPress: pick('both', COMPARE_SAY) },
           { label: '拆開身體', on: '合起來', onPress: function (btn, set) {
             moveOut(!apart); set(apart);
-            if (o.info) o.info(apart ? '昆蟲的身體分成頭、胸、腹三部分。看看腳和翅膀都跟著哪一部分？' : '');
+            if (o.info) o.info(apart ? '昆蟲的身體分成頭、胸、腹三部分。看看腳' + (kind === 'ant' ? '' : '和翅膀') + '都跟著哪一部分？' : '');
           } }
         ];
+        arrange(start);
+        if (o.info && start !== 'bee') o.info(start === 'ant' ? ANT_INFO : COMPARE_SAY);
       }
       return inst;
     }
@@ -382,10 +595,11 @@
     center: { pos: '0 0.9 -1.9', scale: 1 },
     side: { pos: '-1.45 0.95 -1.55', scale: 0.75 },
     free: { pos: '0 0.9 -1.9', scale: 1 },
-    states: SUN_STATES, say: SUN_SAY, seasons: SEASON_NAMES,
+    compact: true,   // 學習區：平常只留幾個按鈕，其他收在「更多」裡
+    states: SUN_STATES, views: SEASON_NAMES, say: SUN_SAY, seasons: SEASON_NAMES,
     build: function (root, o) {
       var inst = { onPick: null }, hour = 7, play = null, showShadow = !!o.reveal, showPath = !!o.free, showAll = false, yaw = 0;
-      var season = SEASONS[o.season] ? o.season : '春分';
+      var season = SEASONS[o.season] ? o.season : SEASONS[o.state] ? o.state : '春分';
       mk(root, { geometry: 'primitive: cylinder; radius: ' + (TABLE_R + 0.05) + '; height: 0.04; segmentsRadial: 40', position: '0 -0.02 0', material: 'color: #8a6a48; roughness: 0.8' });
       mk(root, { geometry: 'primitive: circle; radius: ' + TABLE_R + '; segments: 40', rotation: '-90 0 0', position: '0 0.001 0', material: 'src: url(images/tex/grass.jpg); repeat: 2 2; roughness: 1' });
       mk(root, { geometry: 'primitive: cylinder; radius: 0.04; height: 0.86; segmentsRadial: 10', position: '0 -0.47 0', material: 'color: #6b5238; roughness: 0.8' });
@@ -451,9 +665,8 @@
       if (o.free) {
         var step = function (dh) { stopPlay(); var h2 = Math.max(5, Math.min(19, Math.round(hour) + dh)); show(h2); if (o.info) o.info(describe(h2)); };
         inst.tools = [
-          { label: '◀ 1 小時', onPress: function () { step(-1); } },
-          { label: '1 小時 ▶', onPress: function () { step(1); } },
-          { label: '播放一天', on: '暫停', onPress: function (btn, set) {
+          { main: true, label: '◀ 1 小時', onPress: function () { step(-1); } },
+          { main: true, label: '播放一天', on: '暫停', onPress: function (btn, set) {
             if (play) { stopPlay(); set(false); if (o.info) o.info(describe(hour)); return; }
             var dl = dayLength(SEASONS[season].decl);
             if (hour >= dl.set - 0.05 || hour < dl.rise) hour = dl.rise;
@@ -464,15 +677,15 @@
               show(h2);
             });
           } },
+          { main: true, label: '1 小時 ▶', onPress: function () { step(1); } },
+          { main: true, label: '季節：' + season, onPress: function (btn) {   // 一直按會依序換春分、夏至、秋分、冬至
+            stopPlay(); inst.season(SEASON_NAMES[(SEASON_NAMES.indexOf(season) + 1) % 4]);
+            btn.setAttribute('ui-panel', 'text', '季節：' + season); if (o.info) o.info(seasonText(season));
+          } },
           { label: '影子', on: '影子', start: showShadow, onPress: function (btn, set) { showShadow = !showShadow; set(showShadow); show(hour); } },
           { label: '路線', on: '路線', start: showPath, onPress: function (btn, set) { showPath = !showPath; set(showPath); showPaths(); } }
         ];
-        SEASON_NAMES.forEach(function (name) {
-          inst.tools.push({ row: 2, group: 'season', label: name, on: name, start: name === season, onPress: function (btn, set) {
-            stopPlay(); inst.season(name); set(true); if (o.info) o.info(seasonText(name));
-          } });
-        });
-        inst.tools.push({ row: 2, label: '四季路線', on: '四季路線', onPress: function (btn, set) {
+        inst.tools.push({ label: '四季路線', on: '四季路線', onPress: function (btn, set) {
           showAll = !showAll; if (showAll) showPath = true; set(showAll); showPaths();
           if (o.info && showAll) o.info('紅色是夏至、黃色是春分和秋分、藍色是冬至。夏天太陽走得比較高、比較偏北，冬天比較低、比較偏南。');
         } });

@@ -35,11 +35,13 @@
   // ---- 3D 模型：寫在「模型」欄。每個模型有幾種「狀態」可以切換或點選 ----
   var MODELS = {
     moon: { label: '月相', names: ['月相', '月亮', '月球', 'moon'],
+      states: ['新月', '眉月', '上弦月', '盈凸月', '滿月', '虧凸月', '下弦月', '殘月'], views: ['從上面看'] },
+    orrery: { label: '日地月', names: ['日地月', '日地月模型', '公轉自轉', '公轉', '太陽地球月亮', 'orrery'],
       states: ['新月', '眉月', '上弦月', '盈凸月', '滿月', '虧凸月', '下弦月', '殘月'] },
-    insect: { label: '昆蟲', names: ['昆蟲', '蜜蜂', '昆蟲構造', 'insect', 'bee'],
-      states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'] },
+    insect: { label: '昆蟲', names: ['昆蟲', '蜜蜂', '螞蟻', '昆蟲構造', 'insect', 'bee', 'ant'],
+      states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'], views: ['蜜蜂', '螞蟻', '比一比'] },
     sun: { label: '太陽位置', names: ['太陽位置', '太陽', '影子', '竿影', 'sun'],
-      states: ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'] },
+      states: ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'], views: ['春分', '夏至', '秋分', '冬至'] },
     circuit: { label: '電路實驗台', names: ['電路實驗台', '電路', '電路板', 'circuit'],
       states: ['空白', '串聯', '並聯', '電池串聯', '電池並聯'] }
   };
@@ -50,6 +52,7 @@
     var m = MODELS[model], t = String(text || '').replace(/\s/g, '').replace(/時$/, '點').replace(/：/g, '');
     if (!m || !t) return '';
     if (m.states.indexOf(t) >= 0) return t;
+    if ((m.views || []).indexOf(t) >= 0) return t;   // 學習區的起始畫面（例如 螞蟻、夏至、從上面看）
     if (model === 'sun') {
       var h = parseInt(t.replace(/[^0-9]/g, ''), 10);
       if (/中午|正午/.test(t)) h = 12;
@@ -59,7 +62,7 @@
         if (hit.length === 1) return hit[0];
       }
     }
-    var c = m.states.filter(function (st) { return st.indexOf(t) >= 0 || t.indexOf(st) >= 0; });
+    var c = m.states.concat(m.views || []).filter(function (st) { return st.indexOf(t) >= 0 || t.indexOf(st) >= 0; });
     return c.length === 1 ? c[0] : '';
   }
 
@@ -204,8 +207,9 @@
     }
     if (s.model && str(raw.modelState)) {
       s.modelState = resolveState(s.model, raw.modelState);
-      if (!s.modelState) warnings.push(where + '：模型狀態「' + str(raw.modelState) + '」看不懂，可以填 ' + MODELS[s.model].states.join('、') + '。');
+      if (!s.modelState) warnings.push(where + '：模型狀態「' + str(raw.modelState) + '」看不懂，可以填 ' + MODELS[s.model].states.concat(MODELS[s.model].views || []).join('、') + '。');
     }
+    if (s.model === 'insect' && !s.modelState && /螞蟻|^ant$/i.test(mk)) s.modelState = '螞蟻';
     var lt = str(raw.light);
     if (lt) {
       if (/^#[0-9a-f]{6}$/i.test(lt)) s.light = lt;
