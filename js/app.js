@@ -7,7 +7,7 @@
   var Core = window.VRCore;
   var CFG = window.VR_CONFIG || {};
   // 版本號：每次更新都改，首頁和檢查頁會顯示，看得出頭盔有沒有載到最新版
-  var BUILD = '第 19 版（12/27）';
+  var BUILD = '第 20 版（12/27）';
   var COLORS = {
     btn: '#2d5fd1', hover: '#4f8cff', card: '#26325a', good: '#1f9d63', bad: '#c0392b',
     picked: '#8e5bd6', accent: '#e0a526', dim: '#3a4363'

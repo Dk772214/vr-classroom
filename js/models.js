@@ -853,6 +853,10 @@
           mk(g, { geometry: 'primitive: cylinder; radius: 0.022; height: 0.03; segmentsRadial: 12', rotation: '90 0 0', position: '0 0 0.02', material: 'color: #9aa1ab; metalness: 0.6' });
           p.glass = mk(g, { geometry: 'primitive: sphere; radius: 0.042; segmentsWidth: 16; segmentsHeight: 12', position: '0 0 0.06', material: 'shader: flat; color: #6b7080; transparent: true; opacity: 0.9' });
           p.halo = mk(g, { geometry: 'primitive: circle; radius: 0.1; segments: 20', position: '0 0 0.058', visible: false, material: 'shader: flat; color: #ffe27a; transparent: true; opacity: 0.4; depthWrite: false' });
+          // 更亮的時候外面再多一圈光，還有往外射的光芒
+          p.halo2 = mk(g, { geometry: 'primitive: ring; radiusInner: 0.1; radiusOuter: 0.16; segmentsTheta: 24', position: '0 0 0.057', visible: false, material: 'shader: flat; color: #fff3b0; transparent: true; opacity: 0.3; depthWrite: false' });
+          p.rays = mk(g, { position: '0 0 0.059', visible: false });
+          for (var ri = 0; ri < 8; ri++) mk(p.rays, { geometry: 'primitive: plane; width: 0.008; height: 0.07', position: (Math.cos(ri * Math.PI / 4) * 0.13).toFixed(3) + ' ' + (Math.sin(ri * Math.PI / 4) * 0.13).toFixed(3) + ' 0', rotation: '0 0 ' + (ri * 45 - 90), material: 'shader: flat; color: #fff7cc; transparent: true; opacity: 0.8; depthWrite: false' });
         } else if (kind === 'sw') {
           lead(g, L, 0.055);
           mk(g, { geometry: 'primitive: box; width: 0.13; height: 0.05; depth: 0.012', position: '0 0 0.008', material: 'color: #3a3f4a' });
@@ -1035,9 +1039,12 @@
         lastResult = res;
         Object.keys(parts).forEach(function (id) {
           var p = parts[id], r = res[id];
-          if (p.kind === 'battery') { bats.push(r); if (Math.abs(r.cur) > 8) short = true; }
+          if (p.kind === 'battery') bats.push(r);
           if (p.kind === 'bulb') bulbs.push({ p: p, r: r });
         });
+        // 短路：有電池的電流很大，而且大部分沒有經過燈泡（很多顆電池串聯時，電流大但都經過燈泡，不算短路）
+        var maxBulbI = Math.max.apply(null, [0].concat(bulbs.map(function (b) { return Math.abs(b.r.cur); })));
+        short = bats.some(function (r) { return Math.abs(r.cur) > 8 && Math.abs(r.cur) > 3 * maxBulbI; });
         warn.setAttribute('visible', short);
         Object.keys(parts).forEach(function (id) {
           var p = parts[id];
@@ -1049,11 +1056,22 @@
           b.br = br;
           var on = br > 0.03;
           if (on) lit++;
-          var k = Math.min(1, br), col = on ? 'rgb(' + Math.round(150 + 105 * k) + ',' + Math.round(140 + 100 * k) + ',' + Math.round(80 + 60 * k) + ')' : '#6b7080';
+          // L 是燈泡電壓和正常時的比（1 顆電池＝1、2 顆串聯≈1.9、3 顆≈2.7、4 顆≈3.5），亮度一路跟著變，不會卡住
+          var L = Math.sqrt(br), k = Math.min(1, br), w = Math.max(0, Math.min(1, (L - 1) / 2.5));
+          var col = on ? 'rgb(' + Math.round(150 + 105 * k) + ',' + Math.round((140 + 100 * k) * (1 - w) + 250 * w) + ',' + Math.round((80 + 60 * k) * (1 - w) + 235 * w) + ')' : '#6b7080';
           b.p.glass.setAttribute('material', 'color', col);
           b.p.halo.setAttribute('visible', on);
-          if (on) { var sc = 0.6 + 0.5 * Math.min(br, 2.5); b.p.halo.object3D.scale.set(sc, sc, sc); b.p.halo.setAttribute('material', 'opacity', Math.min(0.85, 0.25 + 0.3 * br).toFixed(2)); }
-          words.push(!on ? '不亮' : br < 0.5 ? '有點暗' : br < 1.6 ? '正常亮' : '很亮');
+          b.p.halo2.setAttribute('visible', on && L > 1.3);
+          b.p.rays.setAttribute('visible', on && L > 2.2);
+          if (on) {
+            var sc = 0.5 + 0.6 * Math.min(L, 5);
+            b.p.halo.object3D.scale.set(sc, sc, sc);
+            b.p.halo.setAttribute('material', 'opacity', Math.min(0.9, 0.2 + 0.25 * L).toFixed(2));
+            var s2 = 0.8 + 0.35 * Math.min(L, 5); b.p.halo2.object3D.scale.set(s2, s2, s2);
+            b.p.halo2.setAttribute('material', 'opacity', Math.min(0.6, 0.1 + 0.12 * L).toFixed(2));
+            var s3 = 0.7 + 0.25 * Math.min(L, 5); b.p.rays.object3D.scale.set(s3, s3, s3);
+          }
+          words.push(!on ? '不亮' : br < 0.5 ? '有點暗' : br < 1.6 ? '正常亮' : br < 5 ? '很亮' : br < 10 ? '非常亮' : '亮得刺眼');
         });
         // 說明
         var msg = '';
@@ -1084,7 +1102,10 @@
           }
           var active = bats.filter(function (r) { return Math.abs(r.cur) > 0.05; }).length;
           var maxBulbV = Math.max.apply(null, on.map(function (b) { return b.r.volt; }));
-          if (active >= 2) msg += maxBulbV > 1.7 ? '電池串聯：電壓加起來，燈泡變得更亮。' : '電池並聯：燈泡亮度和一個電池差不多，但電池可以用比較久。';
+          if (active >= 2) {
+            msg += maxBulbV > 1.7 ? '電池串聯：電壓加起來，串聯的電池越多，燈泡越亮。' : '電池並聯：燈泡亮度和一個電池差不多，但電池可以用比較久。';
+          }
+          if (on.some(function (b) { return b.br > 6; })) msg += '提醒：真的小燈泡接太多顆電池會太亮、發燙，可能燒壞，做實驗時電池的顆數請照老師說的。';
           if (bats.some(function (r) { return r.cur < -0.05; })) msg += '有一個電池方向相反，點一下可以換方向。';
         }
         if (o.info) o.info((prefix ? prefix + '\n' : '') + msg);
@@ -1096,7 +1117,7 @@
             var r = res[s.id]; if (!r || Math.abs(r.cur) < 0.05) return;
             for (var k = 0; k < 2; k++) {
               var e = mk(board, { geometry: 'primitive: sphere; radius: 0.011; segmentsWidth: 6; segmentsHeight: 4', material: 'shader: flat; color: #ffe066' });
-              dots.push({ el: e, s: s, t: k / 2, dir: r.cur > 0 ? 1 : -1, speed: Math.min(1.6, 0.25 + 0.35 * Math.abs(r.cur)) });
+              dots.push({ el: e, s: s, t: k / 2, dir: r.cur > 0 ? 1 : -1, speed: Math.min(3, 0.25 + 0.35 * Math.abs(r.cur)) });
             }
           });
         }
