@@ -16,7 +16,7 @@
     nature: { sky: '#6fa8dc', floor: '#3f6b3a', ring: '#f2d16b', stars: false }
   };
 
-  var scene, ui, state = { missions: [], problems: [], source: '' };
+  var scene, ui, World = window.VRWorld, state = { missions: [], problems: [], source: '' };
 
   // ---------- 小工具 ----------
   function el(parent, attrs) {
@@ -61,16 +61,15 @@
         g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
         o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.2);
       });
-    } catch (e) { /* 沒有聲音也沒關係 */ }
+    } catch (err) { /* 沒有聲音也沒關係 */ }
   }
 
   // ---------- 場景 ----------
   function applyTheme(name) {
     var t = THEMES[name] || THEMES.space;
     document.getElementById('sky').setAttribute('color', t.sky);
-    document.getElementById('floor').setAttribute('color', t.floor);
-    document.getElementById('ring').setAttribute('color', t.ring);
     document.getElementById('stars').setAttribute('visible', t.stars);
+    World.theme(name);
   }
 
   // 讓畫面回到使用者正前方、配合坐著或站著的高度
@@ -79,8 +78,9 @@
     var p = new THREE.Vector3(), q = new THREE.Quaternion();
     cam.getWorldPosition(p); cam.getWorldQuaternion(q);
     var e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
-    ui.object3D.position.set(p.x, p.y - 1.6, p.z);
-    ui.object3D.rotation.set(0, e.y, 0);
+    var world = document.getElementById('world').object3D;
+    world.position.set(p.x, p.y - 1.6, p.z);
+    world.rotation.set(0, e.y, 0);
   }
 
   // 右側固定按鈕
@@ -97,7 +97,7 @@
   // ---------- 首頁 ----------
   function showHome(page) {
     page = page || 0;
-    clear(); applyTheme('space');
+    clear(); applyTheme('space'); World.resetMission(); World.setStage('#3d7bff', CFG.title || 'VR 解謎教室');
     panel(ui, '0 2.1 -2.2', { text: CFG.title || 'VR 解謎教室', width: 2.4, height: 0.3, fontSize: 80, bold: true, bg: '#0d1530' });
     var errCount = state.problems.filter(function (p) { return p.level === 'error'; }).length;
     var sub = '選一個任務開始';
@@ -129,16 +129,41 @@
   var run;
   function startMission(m) {
     run = { mission: m, index: 0, start: performance.now(), hints: 0, wrong: 0 };
-    clear(); applyTheme(m.theme);
+    clear(); applyTheme(m.theme); World.resetMission(); World.setStage(m.stages[0].light, m.title);
     panel(ui, '0 2.1 -2.2', { text: m.title, width: 2.4, height: 0.26, fontSize: 64, bold: true, bg: '#0d1530' });
     panel(ui, '0 1.52 -2.2', { text: m.intro || '準備好了就開始吧！', width: 2.4, height: 0.82, fontSize: 42, align: 'left', valign: 'middle' });
-    button(ui, '0 0.88 -2.0', '開始任務', { width: 0.7, height: 0.2, bg: COLORS.good, fontSize: 48 }, function () { showStage(); });
+    button(ui, '0 0.88 -2.0', '開始任務', { width: 0.7, height: 0.2, bg: COLORS.good, fontSize: 48 }, function () { goStage(0, true); });
     sideButtons([{ label: '回首頁', onPress: function () { showHome(); } }]);
+  }
+
+  function mapTitle() { return (run && run.mission.theme === 'space' ? '修復進度' : '任務進度') + '\n'; }
+
+  function moduleLabel(s, i) { return s.module || ('第 ' + (i + 1) + ' 關'); }
+
+  function progressText(m, idx, sep) {
+    return m.stages.map(function (s, i) {
+      return (i < idx ? '● ' : i === idx ? '◎ ' : '○ ') + moduleLabel(s, i);
+    }).join(sep);
+  }
+
+  // 換到第 i 關：不同艙就開門、往前飄；同一艙只淡出淡入
+  function goStage(i, first) {
+    var m = run.mission, s = m.stages[i], prev = m.stages[i - 1], token = run;
+    var move = !!s.module && (first || !prev || prev.module !== s.module);
+    clear();
+    World.travel(move, function () {
+      World.setStage(s.light, moduleLabel(s, i));
+    }, function () {
+      if (run !== token) return;
+      run.index = i; showStage();
+    });
   }
 
   function showStage() {
     var m = run.mission, s = m.stages[run.index];
     clear();
+    panel(ui, '0 2.42 -2.2', { text: progressText(m, run.index, '　'), width: 2.4, height: 0.12, fontSize: 28, bg: '#0d1530', opacity: 0.8 });
+    World.setMap(mapTitle() + progressText(m, run.index, '\n'));
     panel(ui, '0 2.2 -2.2', {
       text: '第 ' + (run.index + 1) + ' / ' + m.stages.length + ' 關　' + s.title,
       width: 2.4, height: 0.18, fontSize: 40, bold: true, bg: COLORS.accent, color: '#1a1300'
@@ -166,7 +191,7 @@
       say: function (text, color) {
         feedback.setAttribute('ui-panel', { text: text, bg: color || COLORS.dim, opacity: text ? 0.9 : 0 });
       },
-      wrong: function (text) { run.wrong++; beep('bad'); ctx.say(text || s.failMessage || '還不對喔，再想想看。', COLORS.bad); },
+      wrong: function (text) { run.wrong++; beep('bad'); World.alarm(); ctx.say(text || s.failMessage || '還不對喔，再想想看。', COLORS.bad); },
       solved: function () { solved(s, ctx); }
     };
 
@@ -179,27 +204,30 @@
   }
 
   function solved(s, ctx) {
-    var m = run.mission, last = run.index === m.stages.length - 1, token = run;
-    var next = function () { if (last) showEnding(); else { run.index++; showStage(); } };
-    if (s.type === 'story') { next(); return; }
-    beep('good');
-    ctx.area.querySelectorAll('.clickable').forEach(function (b) { disable(b); });
+    var m = run.mission, i = run.index, last = i === m.stages.length - 1, token = run;
+    var next = function () { if (last) showEnding(); else goStage(i + 1); };
+    var clueWhere = '';
+    if (s.clue) clueWhere = World.addClue(s.clue, s.cluePos);
+    if (s.type === 'story' && !s.clue) { next(); return; }
+    beep('good'); World.celebrate();
+    World.setMap(mapTitle() + progressText(m, i + 1, '\n'));
+    ctx.area.querySelectorAll('.clickable').forEach(function (b) { if (b.components['ui-button']) disable(b); else b.classList.remove('clickable'); });
     // 停一下讓學生看到綠色，再換成答對畫面
     setTimeout(function () {
       if (run !== token || !ctx.area.parentNode) return; // 已經離開這關
       ui.removeChild(ctx.area);
       ctx.say('');
-      panel(ui, '0 1.0 -2.0', {
-        text: '✔ 答對了！' + (s.success ? '\n' + s.success : ''),
-        width: 2.2, height: 0.42, fontSize: 40, bg: COLORS.good
-      });
-      button(ui, '0 0.62 -1.95', last ? '完成任務' : '下一關', { width: 0.6, height: 0.18, bg: COLORS.btn, fontSize: 44 }, next);
+      var text = (s.type === 'story' ? '' : '✔ 答對了！') + (s.success ? '\n' + s.success : '');
+      if (clueWhere) text += '\n一塊密碼碎片出現在你的' + clueWhere + '，轉頭找找看！';
+      panel(ui, '0 1.0 -2.0', { text: text.trim(), width: 2.2, height: 0.46, fontSize: 40, bg: COLORS.good });
+      button(ui, '0 0.62 -1.95', last ? '完成任務' : '前往下一艙', { width: 0.66, height: 0.18, bg: COLORS.btn, fontSize: 44 }, next);
     }, 700);
   }
 
   function showEnding() {
     var m = run.mission;
-    clear(); beep('win');
+    clear(); beep('win'); World.celebrate();
+    World.setMap(mapTitle() + progressText(m, m.stages.length, '\n'));
     panel(ui, '0 2.1 -2.2', { text: '任務完成！', width: 2.4, height: 0.28, fontSize: 72, bold: true, bg: COLORS.good });
     panel(ui, '0 1.55 -2.2', { text: m.ending || '你完成了「' + m.title + '」！', width: 2.4, height: 0.72, fontSize: 42, align: 'left' });
     panel(ui, '0 1.07 -2.15', {
@@ -311,6 +339,100 @@
       });
     },
 
+    // 動手接電路：抓起零件放進電路上的位置
+    wire: function (s, ctx) {
+      var area = ctx.area, cam = document.getElementById('camera');
+      var L = -0.6, R = 0.6, T = 1.2, B = 0.76, MID = (T + B) / 2;
+      panel(area, '0 ' + MID + ' -0.04', { text: '', width: 1.7, height: 0.6, bg: '#101830', opacity: 0.95 });
+      [['1.2', '0.015', '0', T], ['1.2', '0.015', '0', B], ['0.015', '0.44', L, MID], ['0.015', '0.44', R, MID]].forEach(function (w) {
+        el(area, { geometry: 'primitive: box; width: ' + w[0] + '; height: ' + w[1] + '; depth: 0.01', position: w[2] + ' ' + w[3] + ' -0.02', material: 'shader: flat; color: #c8a24a' });
+      });
+      var bulb = el(area, { geometry: 'primitive: sphere; radius: 0.07', position: R + ' ' + MID + ' 0', material: 'shader: flat; color: #555b70' });
+      panel(area, (R + 0.16) + ' ' + (MID - 0.1) + ' 0', { text: '燈泡', width: 0.16, height: 0.07, fontSize: 24, bg: '#101830' });
+
+      var slots = [];
+      if (s.hasBattery) slots.push({ key: 'battery', x: L, y: MID, label: '放電池' });
+      else panel(area, L + ' ' + MID + ' 0', { text: '電池', width: 0.24, height: 0.1, fontSize: 30, bg: '#7a5a12' });
+      var gx = { 1: [[0, T]], 2: [[0, T], [0, B]], 3: [[-0.25, T], [0.25, T], [0, B]] }[s.gaps];
+      gx.forEach(function (g) { slots.push({ key: 'gap', x: g[0], y: g[1], label: '缺口' }); });
+      slots.forEach(function (sl) {
+        sl.el = panel(area, sl.x + ' ' + sl.y + ' 0', { text: sl.label, width: 0.26, height: 0.11, fontSize: 26, bg: '#0b0f1e', border: COLORS.accent, color: '#ffe9a8' });
+        sl.piece = -1;
+      });
+
+      var pieces = Core.shuffled(s.pieces), done = false, drag = null;
+      var gap = 0.28, x0 = -(pieces.length - 1) * gap / 2;
+      pieces.forEach(function (p, i) {
+        p.home = new THREE.Vector3(x0 + i * gap, 0.56, 0.03);
+        p.slot = -1;
+        p.el = el(area, { position: p.home.x + ' ' + p.home.y + ' ' + p.home.z, 'ui-panel': { text: p.text, width: 0.25, height: 0.1, fontSize: 30, bg: COLORS.card } });
+        p.el.classList.add('clickable');
+        p.el.addEventListener('mouseenter', function () { if (!drag) p.el.object3D.scale.set(1.08, 1.08, 1.08); });
+        p.el.addEventListener('mouseleave', function () { if (!drag || drag.i !== i) p.el.object3D.scale.set(1, 1, 1); });
+        p.el.addEventListener('mousedown', function (evt) {
+          if (done || drag) return;
+          var cursorEl = evt.detail && evt.detail.cursorEl;
+          if (!cursorEl || !cursorEl.components.raycaster) return;
+          beep('click');
+          if (p.slot >= 0) { slots[p.slot].piece = -1; p.slot = -1; }
+          p.el.object3D.scale.set(1.15, 1.15, 1.15);
+          cam.setAttribute('look-controls', 'enabled', false); // 電腦上拖曳時先不轉頭
+          drag = { i: i, cursorEl: cursorEl };
+          drag.stop = World.tw.everyFrame(follow);
+          cursorEl.addEventListener('mouseup', drop, { once: true });
+        });
+      });
+
+      var plane = new THREE.Plane(), n = new THREE.Vector3(), pt = new THREE.Vector3(), hit = new THREE.Vector3(), q = new THREE.Quaternion();
+      function follow() {
+        if (!drag || !area.parentNode) { if (drag) { drag.stop(); drag = null; cam.setAttribute('look-controls', 'enabled', true); } return; }
+        var rc = drag.cursorEl.components.raycaster;
+        rc.updateOriginDirection();
+        area.object3D.getWorldQuaternion(q);
+        n.set(0, 0, 1).applyQuaternion(q);
+        pt.set(0, 0, 0.06); area.object3D.localToWorld(pt);
+        plane.setFromNormalAndCoplanarPoint(n, pt);
+        if (rc.raycaster.ray.intersectPlane(plane, hit)) {
+          area.object3D.worldToLocal(hit);
+          pieces[drag.i].el.object3D.position.set(hit.x, hit.y, 0.06);
+        }
+      }
+      function home(p) { p.slot = -1; p.el.object3D.position.copy(p.home); }
+      function drop() {
+        if (!drag) return;
+        var p = pieces[drag.i], pos = p.el.object3D.position, best = -1, bestD = 0.17;
+        drag.stop(); drag = null;
+        cam.setAttribute('look-controls', 'enabled', true);
+        p.el.object3D.scale.set(1, 1, 1);
+        slots.forEach(function (sl, k) {
+          var d = Math.hypot(sl.x - pos.x, sl.y - pos.y);
+          if (d < bestD) { bestD = d; best = k; }
+        });
+        if (best < 0) { home(p); return; }
+        var sl = slots[best];
+        if (sl.piece >= 0) home(pieces[sl.piece]);
+        sl.piece = pieces.indexOf(p); p.slot = best;
+        p.el.object3D.position.set(sl.x, sl.y, 0.03);
+        if (slots.every(function (x) { return x.piece >= 0; })) {
+          var filled = { gaps: [] };
+          slots.forEach(function (x) {
+            var kind = pieces[x.piece].kind;
+            if (x.key === 'battery') filled.battery = kind; else filled.gaps.push(kind);
+          });
+          if (Core.check.wire(s, filled)) {
+            done = true;
+            bulb.setAttribute('material', 'color', '#ffe066');
+            ctx.solved();
+          } else {
+            ctx.wrong();
+          }
+        } else {
+          ctx.say('還有 ' + slots.filter(function (x) { return x.piece < 0; }).length + ' 個位置是空的。', COLORS.dim);
+        }
+      }
+      ctx.say('指著零件按住扳機抓起來，移到發光的位置再放開（電腦上用滑鼠拖曳）。');
+    },
+
     code: function (s, ctx) {
       var input = '', len = s.code.length;
       function show() {
@@ -370,6 +492,7 @@
   function boot() {
     scene = document.querySelector('a-scene');
     ui = document.getElementById('ui');
+    World.build(scene, { comfort: CFG.comfort });
     var params = new URLSearchParams(location.search);
     var src = params.get('src') || CFG.missionSource || 'missions.json';
     panel(ui, '0 1.6 -2.2', { text: '載入任務中…', width: 1.6, height: 0.3, fontSize: 48 });

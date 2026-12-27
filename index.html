@@ -8,6 +8,7 @@
   <script src="js/config.js"></script>
   <script src="js/core.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/world.js"></script>
   <script src="js/app.js"></script>
   <style>
     #check { display: none; position: fixed; inset: 0; z-index: 9999; overflow: auto; padding: 24px 32px;
@@ -22,18 +23,22 @@
            vr-mode-ui="enabled: true" loading-screen="dotsColor: #4f8cff; backgroundColor: #03040c">
     <a-sky id="sky" color="#03040c"></a-sky>
     <a-entity id="stars" starfield></a-entity>
-    <a-circle id="floor" radius="8" rotation="-90 0 0" color="#141a2e"></a-circle>
-    <a-ring id="ring" radius-inner="1.1" radius-outer="1.16" rotation="-90 0 0" position="0 0.01 0" color="#3d7bff"></a-ring>
-    <a-entity light="type: ambient; intensity: 0.7"></a-entity>
-    <a-entity light="type: directional; intensity: 0.8" position="1 3 2"></a-entity>
+    <a-entity id="ambient" light="type: ambient; intensity: 0.45"></a-entity>
+    <a-entity light="type: directional; intensity: 0.7" position="1 3 2"></a-entity>
 
     <a-entity id="rig">
       <a-entity id="camera" camera look-controls="pointerLockEnabled: false" wasd-controls="enabled: false" position="0 1.6 0"></a-entity>
-      <a-entity laser-controls="hand: right" raycaster="objects: .clickable; far: 8; lineColor: #7fb0ff; lineOpacity: 0.8"></a-entity>
-      <a-entity laser-controls="hand: left" raycaster="objects: .clickable; far: 8; lineColor: #7fb0ff; lineOpacity: 0.8"></a-entity>
+      <a-entity id="hand-right" laser-controls="hand: right" raycaster="objects: .clickable; far: 8; lineColor: #7fb0ff; lineOpacity: 0.8"></a-entity>
+      <a-entity id="hand-left" laser-controls="hand: left" raycaster="objects: .clickable; far: 8; lineColor: #7fb0ff; lineOpacity: 0.8"></a-entity>
     </a-entity>
 
-    <a-entity id="ui"></a-entity>
+    <!-- world 會跟著「畫面置中」一起轉向 -->
+    <a-entity id="world">
+      <a-entity id="env">
+        <a-entity id="clues"></a-entity>
+      </a-entity>
+      <a-entity id="ui"></a-entity>
+    </a-entity>
   </a-scene>
 </body>
 </html>

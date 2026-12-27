@@ -9,5 +9,7 @@
  */
 window.VR_CONFIG = {
   title: 'VR 解謎教室',
-  missionSource: 'missions.json'
+  missionSource: 'missions.json',
+  // 舒適模式：true 時換關卡只淡出淡入，不會往前飄。有學生容易暈就改成 true
+  comfort: false
 };

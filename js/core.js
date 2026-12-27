@@ -13,9 +13,10 @@
     '排序': 'order', '順序': 'order', 'order': 'order',
     '分類': 'classify', 'classify': 'classify',
     '開關': 'switches', '電路開關': 'switches', 'switches': 'switches',
-    '密碼': 'code', '密碼鎖': 'code', 'code': 'code'
+    '密碼': 'code', '密碼鎖': 'code', 'code': 'code',
+    '接電路': 'wire', '動手接電路': 'wire', '電路': 'wire', 'wire': 'wire', 'circuit': 'wire'
   };
-  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼' };
+  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼', wire: '接電路' };
 
   var THEME_MAP = {
     '太空': 'space', '太空站': 'space', 'space': 'space',
@@ -29,10 +30,26 @@
     '單元': 'unit', '任務開場': 'intro', '任務結尾': 'ending', '場景': 'theme',
     '關卡順序': 'order', '題型': 'type', '關卡標題': 'title', '故事': 'story',
     '題目': 'prompt', '選項': 'options', '答案': 'answer', '提示': 'hint',
-    '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image'
+    '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image',
+    '艙名': 'module', '線索': 'clue', '線索位置': 'cluePos', '燈光顏色': 'light'
   };
 
-  var LIMITS = { choice: 6, order: 8, classify: 8, switches: 6 };
+  var CLUE_POS = {
+    '後面': 'back', '背後': 'back', '後方': 'back', 'back': 'back',
+    '上面': 'up', '天花板': 'up', '上方': 'up', 'up': 'up',
+    '左邊': 'left', '左方': 'left', 'left': 'left',
+    '右邊': 'right', '右方': 'right', 'right': 'right',
+    '地板': 'floor', '下面': 'floor', '下方': 'floor', 'floor': 'floor'
+  };
+  var CLUE_ORDER = ['back', 'up', 'left', 'right', 'floor'];
+  var COLOR_NAMES = {
+    '紅': '#ff5a4e', '紅色': '#ff5a4e', '橙': '#ff9a3c', '橘': '#ff9a3c', '橘色': '#ff9a3c', '黃': '#ffd84a', '黃色': '#ffd84a',
+    '綠': '#4ee08a', '綠色': '#4ee08a', '青': '#3fd0c9', '青色': '#3fd0c9', '藍': '#4f8cff', '藍色': '#4f8cff',
+    '紫': '#b07cff', '紫色': '#b07cff', '白': '#f2f4ff', '白色': '#f2f4ff', '粉紅': '#ff8fc8', '粉紅色': '#ff8fc8'
+  };
+  var PALETTE = ['#4f8cff', '#3fd0c9', '#ffd84a', '#ff9a3c', '#b07cff', '#4ee08a', '#ff8fc8'];
+
+  var LIMITS = { choice: 6, order: 8, classify: 8, switches: 6, wire: 6 };
 
   function str(v) { return v === undefined || v === null ? '' : String(v).trim(); }
 
@@ -88,7 +105,8 @@
         _row: r + 1, _seq: m.stages.length,
         order: o.order, type: o.type, title: o.title, story: o.story, prompt: o.prompt,
         options: o.options, answer: o.answer, hint: o.hint, success: o.success,
-        failMessage: o.failMessage, image: o.image
+        failMessage: o.failMessage, image: o.image,
+        module: o.module, clue: o.clue, cluePos: o.cluePos, light: o.light
       });
     }
     missions.forEach(function (m) {
@@ -128,8 +146,19 @@
       hint: str(raw.hint),
       success: str(raw.success),
       failMessage: str(raw.failMessage),
-      image: str(raw.image)
+      image: str(raw.image),
+      clue: str(raw.clue),
+      cluePos: CLUE_POS[str(raw.cluePos)] || CLUE_POS[str(raw.cluePos).toLowerCase()] || '',
+      module: str(raw.module) || (/[：:]/.test(str(raw.title)) ? str(raw.title).split(/[：:]/)[0].trim() : ''),
+      light: ''
     };
+    var lt = str(raw.light);
+    if (lt) {
+      if (/^#[0-9a-f]{6}$/i.test(lt)) s.light = lt;
+      else if (COLOR_NAMES[lt]) s.light = COLOR_NAMES[lt];
+      else warnings.push(where + '：燈光顏色「' + lt + '」看不懂，可以填 紅、橙、黃、綠、青、藍、紫、白，或 #4f8cff 這種色碼。');
+    }
+    if (str(raw.cluePos) && !s.cluePos) warnings.push(where + '：線索位置「' + str(raw.cluePos) + '」看不懂，請填 後面、上面、左邊、右邊 或 地板。');
     var opts = splitList(raw.options !== undefined ? raw.options : (raw.items || raw.switches));
 
     function limit(n) {
@@ -182,6 +211,23 @@
         errors.push(where + '：開關題的答案要寫每個開關是「開」或「關」，數量要和開關一樣（例如 開|開|關）。');
       }
       s.switches = opts.map(String); s.pattern = pattern;
+    } else if (type === 'wire') {
+      limit(LIMITS.wire);
+      var pieces = [], hasBattery = false, conductors = 0;
+      opts.forEach(function (o) {
+        var p = String(o).split(/[=＝]/), text = str(p[0]), kind = str(p.slice(1).join('='));
+        if (['電池', '導體', '絕緣體'].indexOf(kind) < 0) {
+          errors.push(where + '：「' + text + '」要寫成「名稱=電池」「名稱=導體」或「名稱=絕緣體」。');
+        }
+        if (kind === '電池') { if (hasBattery) errors.push(where + '：接電路題只能有 1 個電池。'); hasBattery = true; }
+        if (kind === '導體') conductors++;
+        pieces.push({ text: text, kind: kind });
+      });
+      var gaps = parseInt(str(raw.answer), 10);
+      if (str(raw.answer) === '') gaps = 2;
+      if (!(gaps >= 1 && gaps <= 3)) errors.push(where + '：接電路題的答案要填電路上有幾個缺口，1、2 或 3。');
+      else if (conductors < gaps) errors.push(where + '：缺口有 ' + gaps + ' 個，但導體只有 ' + conductors + ' 個，不夠接起來。');
+      s.pieces = pieces; s.gaps = gaps; s.hasBattery = hasBattery;
     } else if (type === 'code') {
       var code = str(raw.answer).replace(/\s/g, '');
       if (!/^\d{1,8}$/.test(code)) errors.push(where + '：密碼題的答案只能是 1 到 8 位數字。');
@@ -206,12 +252,18 @@
         stages: []
       };
       if (!str(m.title)) problems.push({ level: 'warn', text: '「' + name + '」沒有任務名稱。' });
+      var clueCount = 0;
       (m.stages || []).forEach(function (st, si) {
         var where = '「' + name + '」第 ' + (si + 1) + ' 關' + (st._row ? '（試算表第 ' + st._row + ' 列）' : '');
         var r = normalizeStage(st, where);
         r.errors.forEach(function (t) { problems.push({ level: 'error', text: t }); });
         r.warnings.forEach(function (t) { problems.push({ level: 'warn', text: t }); });
-        if (r.stage) mission.stages.push(r.stage);
+        if (r.stage) {
+          if (!r.stage.light) r.stage.light = PALETTE[mission.stages.length % PALETTE.length];
+          if (r.stage.clue && !r.stage.cluePos) r.stage.cluePos = CLUE_ORDER[clueCount % CLUE_ORDER.length];
+          if (r.stage.clue) clueCount++;
+          mission.stages.push(r.stage);
+        }
       });
       if (!mission.stages.length) {
         problems.push({ level: 'error', text: '「' + name + '」沒有可以玩的關卡，先不顯示。' });
@@ -255,7 +307,13 @@
     switches: function (s, states) {
       return s.pattern.every(function (b, i) { return !!states[i] === b; });
     },
-    code: function (s, input) { return String(input) === s.code; }
+    code: function (s, input) { return String(input) === s.code; },
+    // filled: { battery: 放進電池位置的種類（沒有電池位置就不用）, gaps: [每個缺口放的種類] }
+    wire: function (s, filled) {
+      if (s.hasBattery && filled.battery !== '電池') return false;
+      if (!filled.gaps || filled.gaps.length !== s.gaps) return false;
+      return filled.gaps.every(function (k) { return k === '導體'; });
+    }
   };
 
   // 打亂順序，而且不和原本一樣
