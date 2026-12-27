@@ -154,7 +154,7 @@
     center: { pos: '0 1.15 -1.45', scale: 1 },
     side: { pos: '-1.45 1.2 -1.5', scale: 0.7 },   // 不旋轉：太陽光固定從右邊（+X）來
     free: { pos: '0 1.15 -1.45', scale: 1 },       // 自由觀察：繞地球中心轉，太陽跟著一起轉
-    tilt: true, turnsSun: true,
+    tilt: true, turnsSun: true, presets: true,
     states: MOON_STATES, say: MOON_SAY,
     build: function (root, o) {
       var R = 0.45, inst = { onPick: null }, angle = 0, auto = null, lastCard = -99;
@@ -199,13 +199,26 @@
       inst.labels = function (on) { names.forEach(function (n) { n.setAttribute('visible', on); }); };
       if (o.free) {
         var step = function (d) { var i = (Math.round(angle / 45) + d + 8) % 8; inst.set(MOON_STATES[i]); if (o.info) o.info(MOON_SAY[MOON_STATES[i]]); };
+        var speeds = [1, 2, 4], sp = 0, big = false, days = 0;
         inst.tools = [
           { label: '◀ 月亮', onPress: function () { step(-1); } },
           { label: '月亮 ▶', onPress: function () { step(1); } },
-          { label: '自動轉', on: '暫停', onPress: function (btn, set) {
+          { label: '▶ 自動播放', on: '❚❚ 暫停', onPress: function (btn, set) {
             if (auto) { stopAuto(); set(false); angle = angle % 360; if (o.info) o.info(MOON_SAY[nearestPhase(angle)]); return; }
-            set(true); if (o.info) o.info('月亮繞地球轉一圈大約要一個月（這裡加快了）。看右邊小卡的月亮怎麼變。');
-            auto = everyFrame(root, function (dt) { angle += 24 * dt; place(angle); });
+            set(true); if (o.info) o.info('月亮繞地球轉一圈大約 29.5 天（這裡加快了）。看右邊小卡的月亮怎麼變。');
+            auto = everyFrame(root, function (dt) {
+              angle += 18 * speeds[sp] * dt; place(angle);
+              var d = Math.floor((angle % 360) / 360 * 29.5);
+              if (d !== days && o.info) { days = d; o.info('第 ' + (d + 1) + ' 天左右：' + MOON_SAY[nearestPhase(angle)]); }
+            });
+          } },
+          { label: '速度 1 倍', onPress: function (btn) { sp = (sp + 1) % speeds.length; btn.setAttribute('ui-panel', 'text', '速度 ' + speeds[sp] + ' 倍'); } },
+          { row: 2, group: 'view', label: '從上面看', on: '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 85 }); set(true); if (o.info) o.info('從上面看：月亮被照亮的一面一直朝著右邊的太陽。'); } },
+          { row: 2, group: 'view', label: '從側面看', on: '從側面看', start: true, onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 0 }); set(true); } },
+          { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
+            big = !big; set(big);
+            if (card) { card.object3D.scale.setScalar(big ? 1.6 : 1); card.object3D.position.set(big ? -0.25 : 0, big ? 0.1 : 0, big ? 0.15 : 0); }
+            if (o.info) o.info(big ? '右邊放大的是站在地球上抬頭看到的月亮。' : '');
           } }
         ];
       }
@@ -229,7 +242,7 @@
     center: { pos: '0 0 -2.35', scale: 1.35 },
     side: { pos: '-1.55 0.62 -1.55', scale: 0.62, rot: '0 40 0' },
     free: { pos: '0 0.85 -2.1', scale: 1.3, offset: '0.13 -0.73 0' },   // 繞身體中心轉
-    tilt: true,
+    tilt: true, grab: { scale: 0.15 },   // 學習區可以用手把的握把鍵拿起來
     states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'], say: BEE_SAY,
     build: function (root, o) {
       var inst = { onPick: null }, parts = {}, labels = {}, labelEls = {}, picked = {}, showAll = false, apart = false;
@@ -318,8 +331,16 @@
   };
 
   // ---------- 太陽位置：操場的桌上模型，北方在遠的那一邊（上方），和地圖一樣 ----------
-  // 簡化：上午 6 點從正東升起、下午 6 點從正西落下，中午在正南方，最高 50 度。
-  // 實際上臺北中午的太陽高度大約在 41 度（冬天）到 88 度（夏天）之間。
+  // 用臺北（北緯 25 度）的真實太陽位置，以「太陽時」計算：中午 12 點太陽在正南方最高。
+  // 模型放在桌上，太陽再高也不用抬頭。
+  var LAT = 25.04 * Math.PI / 180;
+  var SEASONS = {
+    '春分': { decl: 0, date: '3 月 20 日左右' },
+    '夏至': { decl: 23.44, date: '6 月 21 日左右' },
+    '秋分': { decl: 0, date: '9 月 23 日左右' },
+    '冬至': { decl: -23.44, date: '12 月 22 日左右' }
+  };
+  var SEASON_NAMES = ['春分', '夏至', '秋分', '冬至'];
   var SUN_STATES = ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'];
   var SUN_HOUR = { '上午7點': 7, '上午9點': 9, '中午12點': 12, '下午3點': 15, '下午5點': 17 };
   var SUN_SAY = {
@@ -329,15 +350,21 @@
     '下午3點': '下午 3 點：太陽移到西南方，慢慢變低。影子在東北邊，又變長了。',
     '下午5點': '下午 5 點：太陽快從西方落下，位置很低。影子很長，在竹竿的東邊。'
   };
-  var MAX_ALT = 50, TABLE_R = 0.5, POLE = 0.12, DOME = 0.42;
+  var TABLE_R = 0.5, POLE = 0.12, DOME = 0.42;
   // 模型座標：北方是 -Z（遠的一邊）、南方 +Z（靠近學生）、東方 +X（右）、西方 -X（左）
-  function sunDir(hour) {
-    var p = (hour - 12) / 6 * Math.PI / 2, alt = Math.max(0, MAX_ALT * Math.cos(p)) * Math.PI / 180;
-    return { x: -Math.sin(p) * Math.cos(alt), y: Math.sin(alt), z: Math.cos(p) * Math.cos(alt), alt: alt };
+  function sunDir(hour, declDeg) {
+    var H = (hour - 12) * 15 * Math.PI / 180, d = (declDeg || 0) * Math.PI / 180;
+    var east = -Math.cos(d) * Math.sin(H);
+    var north = Math.sin(d) * Math.cos(LAT) - Math.cos(d) * Math.sin(LAT) * Math.cos(H);
+    var up = Math.sin(d) * Math.sin(LAT) + Math.cos(d) * Math.cos(LAT) * Math.cos(H);
+    return { x: east, y: up, z: -north, alt: Math.asin(Math.max(-1, Math.min(1, up))) };
+  }
+  function dayLength(declDeg) {   // 日出、日落是幾點（太陽時）
+    var c = -Math.tan(LAT) * Math.tan(declDeg * Math.PI / 180), H0 = Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI / 15;
+    return { rise: 12 - H0, set: 12 + H0 };
   }
   function dirWord(x, z) {   // x 東正、z 南正
-    var a = Math.atan2(x, -z) * 180 / Math.PI;   // 0 北、90 東、180 南
-    a = (a + 360) % 360;
+    var a = (Math.atan2(x, -z) * 180 / Math.PI + 360) % 360;   // 0 北、90 東、180 南
     return ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(a / 45) % 8];
   }
   function clockText(h) {
@@ -346,85 +373,112 @@
     var ap = hh < 12 ? '上午' : hh === 12 ? '中午' : '下午', h12 = hh > 12 ? hh - 12 : hh;
     return ap + ' ' + h12 + ' 點' + (mm ? ' ' + mm + ' 分' : '');
   }
+  function seasonText(name) {
+    var S = SEASONS[name], dl = dayLength(S.decl), rise = sunDir(dl.rise, S.decl), noon = sunDir(12, S.decl);
+    return name + '（' + S.date + '）：太陽從' + dirWord(rise.x, rise.z) + '方升起、' + dirWord(-rise.x, rise.z) + '方落下，中午高 ' +
+      Math.round(noon.alt * 180 / Math.PI) + ' 度，白天大約 ' + (dl.set - dl.rise).toFixed(1) + ' 小時。';
+  }
   M.sun = {
     center: { pos: '0 0.9 -1.9', scale: 1 },
     side: { pos: '-1.45 0.95 -1.55', scale: 0.75 },
     free: { pos: '0 0.9 -1.9', scale: 1 },
-    states: SUN_STATES, say: SUN_SAY,
+    states: SUN_STATES, say: SUN_SAY, seasons: SEASON_NAMES,
     build: function (root, o) {
-      var inst = { onPick: null }, hour = 7, play = null, showShadow = !!o.reveal, showPath = !!o.free, yaw = 0;
+      var inst = { onPick: null }, hour = 7, play = null, showShadow = !!o.reveal, showPath = !!o.free, showAll = false, yaw = 0;
+      var season = SEASONS[o.season] ? o.season : '春分';
       mk(root, { geometry: 'primitive: cylinder; radius: ' + (TABLE_R + 0.05) + '; height: 0.04; segmentsRadial: 40', position: '0 -0.02 0', material: 'color: #8a6a48; roughness: 0.8' });
       mk(root, { geometry: 'primitive: circle; radius: ' + TABLE_R + '; segments: 40', rotation: '-90 0 0', position: '0 0.001 0', material: 'src: url(images/tex/grass.jpg); repeat: 2 2; roughness: 1' });
       mk(root, { geometry: 'primitive: cylinder; radius: 0.04; height: 0.86; segmentsRadial: 10', position: '0 -0.47 0', material: 'color: #6b5238; roughness: 0.8' });
       [['北', 0, -0.42], ['南', 0, 0.42], ['東', 0.42, 0], ['西', -0.42, 0]].forEach(function (d) {
         mk(root, { position: d[1] + ' 0.004 ' + d[2], rotation: '-90 0 0', 'ui-panel': { text: d[0], width: 0.1, height: 0.1, fontSize: 70, bold: true, bg: d[0] === '北' ? '#c0392b' : '#ffffff', color: d[0] === '北' ? '#ffffff' : '#1f3b66', opacity: 0.9, radius: 0.05, padding: 0.005 } });
       });
-      mk(root, { position: '0 0.0035 -0.3', rotation: '-90 0 0', 'ui-panel': { text: '↑', width: 0.08, height: 0.1, fontSize: 80, bold: true, bg: '#ffffff', color: '#c0392b', opacity: 0 } });
       mk(root, { geometry: 'primitive: cylinder; radius: 0.006; height: ' + POLE + '; segmentsRadial: 8', position: '0 ' + POLE / 2 + ' 0', material: 'color: #c9b26a; roughness: 0.7' });
-      // 太陽一天走的路線（小點）
-      var path = mk(root, { visible: showPath });
-      for (var h = 6; h <= 18; h += 0.5) {
-        var d = sunDir(h);
-        mk(path, { geometry: 'primitive: sphere; radius: ' + (h % 1 ? 0.004 : 0.007) + '; segmentsWidth: 6; segmentsHeight: 4', position: (d.x * DOME).toFixed(3) + ' ' + (d.y * DOME).toFixed(3) + ' ' + (d.z * DOME).toFixed(3), material: 'shader: flat; color: #ffd36a' });
+      // 太陽一天走的路線（小點）。四季路線：夏至紅、春分秋分黃、冬至藍
+      var paths = {};
+      [['夏至', '#ff8a65'], ['春分', '#ffd36a'], ['冬至', '#7fb0ff']].forEach(function (pc) {
+        var g = mk(root, { visible: false }), S = SEASONS[pc[0]], dl = dayLength(S.decl);
+        for (var h = Math.ceil(dl.rise * 2) / 2; h <= dl.set; h += 0.5) {
+          var d = sunDir(h, S.decl);
+          mk(g, { geometry: 'primitive: sphere; radius: ' + (h % 1 ? 0.004 : 0.007) + '; segmentsWidth: 6; segmentsHeight: 4', position: (d.x * DOME).toFixed(3) + ' ' + (d.y * DOME).toFixed(3) + ' ' + (d.z * DOME).toFixed(3), material: 'shader: flat; color: ' + pc[1] });
+        }
+        paths[pc[0]] = g;
+      });
+      paths['秋分'] = paths['春分'];
+      function showPaths() {
+        Object.keys(paths).forEach(function (k) { paths[k].setAttribute('visible', showPath && (showAll || k === season || paths[k] === paths[season])); });
       }
       var sun = mk(root, {});
       mk(sun, { geometry: 'primitive: sphere; radius: 0.03; segmentsWidth: 16; segmentsHeight: 10', material: 'shader: flat; color: #fff4b8' });
       mk(sun, { geometry: 'primitive: sphere; radius: 0.055; segmentsWidth: 12; segmentsHeight: 8', material: 'shader: flat; color: #ffd36a; transparent: true; opacity: 0.3; depthWrite: false' });
       var shadowYaw = mk(root, { position: '0 0.003 0' });
       var shadow = mk(shadowYaw, { geometry: 'primitive: plane; width: 0.012; height: 0.1', rotation: '-90 0 0', material: 'shader: flat; color: #16230f; transparent: true; opacity: 0.7' });
-      var clock = mk(root, { position: '0.42 0.32 -0.1', 'ui-panel': { text: '', width: 0.36, height: 0.1, fontSize: 40, bold: true, bg: '#0d1530' } });
+      var clock = mk(root, { position: '0.42 0.32 -0.1', 'ui-panel': { text: '', width: 0.36, height: 0.16, fontSize: 36, bold: true, bg: '#0d1530' } });
       function show(hr) {
         hour = hr;
-        var d = sunDir(hr);
-        sun.object3D.position.set(d.x * DOME, d.y * DOME, d.z * DOME);
+        var d = sunDir(hr, SEASONS[season].decl), up = d.alt > 0.005;
+        sun.setAttribute('visible', up);
+        sun.object3D.position.set(d.x * DOME, Math.max(0, d.y) * DOME, d.z * DOME);
         var alt = Math.max(d.alt, 0.05), L = Math.min(TABLE_R - 0.04, POLE / Math.tan(alt)), hx = -d.x, hz = -d.z, hl = Math.hypot(hx, hz) || 1;
         hx /= hl; hz /= hl;
         shadowYaw.object3D.rotation.y = Math.atan2(-hx, -hz);
-        shadow.object3D.scale.set(1, L / 0.1, 1);
-        shadow.object3D.position.set(0, 0, -L / 2);
-        shadow.setAttribute('visible', showShadow);
-        clock.setAttribute('ui-panel', 'text', clockText(hr));
-        var sl = document.getElementById('sunlight'), sky = document.getElementById('sky'), c = Math.cos(yaw), s = Math.sin(yaw);
+        shadow.object3D.scale.set(1, Math.max(0.02, L) / 0.1, 1);
+        shadow.object3D.position.set(0, 0, -Math.max(0.02, L) / 2);
+        shadow.setAttribute('visible', showShadow && up);
+        clock.setAttribute('ui-panel', 'text', season + '\n' + clockText(hr));
+        var sl = document.getElementById('sunlight'), sky = document.getElementById('sky'), c = Math.cos(yaw), s2 = Math.sin(yaw);
         if (sl) {
-          sl.setAttribute('position', ((d.x * c + d.z * s) * 5).toFixed(2) + ' ' + (Math.max(0.2, d.y) * 5).toFixed(2) + ' ' + ((-d.x * s + d.z * c) * 5).toFixed(2));
-          sl.setAttribute('light', 'intensity', (0.25 + 0.8 * Math.sin(alt)).toFixed(2));
+          sl.setAttribute('position', ((d.x * c + d.z * s2) * 5).toFixed(2) + ' ' + (Math.max(0.2, d.y) * 5).toFixed(2) + ' ' + ((-d.x * s2 + d.z * c) * 5).toFixed(2));
+          sl.setAttribute('light', 'intensity', (up ? 0.25 + 0.8 * Math.sin(alt) : 0.15).toFixed(2));
         }
-        if (sky) sky.setAttribute('color', d.alt < 0.3 ? '#f2c49a' : d.alt < 0.6 ? '#a9cfe8' : '#86c0ea');
+        if (sky) sky.setAttribute('color', !up ? '#46597a' : d.alt < 0.3 ? '#f2c49a' : d.alt < 0.6 ? '#a9cfe8' : '#86c0ea');
       }
       function describe(hr) {
-        var d = sunDir(hr), deg = Math.round(d.alt * 180 / Math.PI);
-        if (deg < 3) return clockText(hr) + '：太陽在' + (hr < 12 ? '東' : '西') + '方的地平線上。';
-        return clockText(hr) + '：太陽在' + dirWord(d.x, d.z) + '方的天空，高 ' + deg + ' 度；影子在竹竿的' + dirWord(-d.x, -d.z) + '邊，' + (deg > 40 ? '很短' : deg > 20 ? '中等長' : '很長') + '。';
+        var d = sunDir(hr, SEASONS[season].decl), deg = Math.round(d.alt * 180 / Math.PI), head = season + '・' + clockText(hr) + '：';
+        if (deg < 1) return head + '太陽還在地平線下，' + (hr < 12 ? '還沒升起。' : '已經落下了。');
+        var len = deg > 75 ? '非常短，幾乎看不到' : deg > 50 ? '很短' : deg > 30 ? '中等長' : deg > 15 ? '長' : '很長';
+        return head + '太陽在' + dirWord(d.x, d.z) + '方的天空，高 ' + deg + ' 度；影子在竹竿的' + dirWord(-d.x, -d.z) + '邊，' + len + '。';
       }
       function stopPlay() { if (play) { play(); play = null; } }
       inst.set = function (name) { if (SUN_HOUR[name]) { stopPlay(); show(SUN_HOUR[name]); } };
       inst.reveal = function (on) { showShadow = on; show(hour); };
       inst.view = function (v) { yaw = v.yaw * Math.PI / 180; show(hour); };
+      inst.season = function (name) { if (SEASONS[name]) { season = name; showPaths(); show(hour); } };
       if (o.interactive && !o.free && o.controls && o.button) {   // 闖關：五個時間按鈕
         SUN_STATES.forEach(function (name, i) {
           o.button(o.controls, ((i - 2) * 0.42).toFixed(2) + ' 0.75 0', name.replace(/(\d+)點/, '\n$1 點'), { width: 0.38, height: 0.17, fontSize: 30 }, function () { if (inst.onPick) inst.onPick(name); });
         });
       }
       if (o.free) {
-        var step = function (dh) { stopPlay(); var h2 = Math.max(6, Math.min(18, Math.round(hour) + dh)); show(h2); if (o.info) o.info(describe(h2)); };
+        var step = function (dh) { stopPlay(); var h2 = Math.max(5, Math.min(19, Math.round(hour) + dh)); show(h2); if (o.info) o.info(describe(h2)); };
         inst.tools = [
           { label: '◀ 1 小時', onPress: function () { step(-1); } },
           { label: '1 小時 ▶', onPress: function () { step(1); } },
           { label: '播放一天', on: '暫停', onPress: function (btn, set) {
             if (play) { stopPlay(); set(false); if (o.info) o.info(describe(hour)); return; }
-            if (hour >= 18) hour = 6;
-            set(true); if (o.info) o.info('從早上 6 點播到傍晚 6 點，看太陽和影子怎麼移動。');
+            var dl = dayLength(SEASONS[season].decl);
+            if (hour >= dl.set - 0.05 || hour < dl.rise) hour = dl.rise;
+            set(true); if (o.info) o.info(season + '：從日出播到日落，看太陽和影子怎麼移動。');
             play = everyFrame(root, function (dt) {
               var h2 = hour + dt * 1.2;
-              if (h2 >= 18) { h2 = 18; stopPlay(); set(false); if (o.info) o.info(describe(18)); }
+              if (h2 >= dl.set) { h2 = dl.set; stopPlay(); set(false); if (o.info) o.info(describe(h2)); }
               show(h2);
             });
           } },
           { label: '影子', on: '影子', start: showShadow, onPress: function (btn, set) { showShadow = !showShadow; set(showShadow); show(hour); } },
-          { label: '路線', on: '路線', start: showPath, onPress: function (btn, set) { showPath = !showPath; set(showPath); path.setAttribute('visible', showPath); } }
+          { label: '路線', on: '路線', start: showPath, onPress: function (btn, set) { showPath = !showPath; set(showPath); showPaths(); } }
         ];
+        SEASON_NAMES.forEach(function (name) {
+          inst.tools.push({ row: 2, group: 'season', label: name, on: name, start: name === season, onPress: function (btn, set) {
+            stopPlay(); inst.season(name); set(true); if (o.info) o.info(seasonText(name));
+          } });
+        });
+        inst.tools.push({ row: 2, label: '四季路線', on: '四季路線', onPress: function (btn, set) {
+          showAll = !showAll; if (showAll) showPath = true; set(showAll); showPaths();
+          if (o.info && showAll) o.info('紅色是夏至、黃色是春分和秋分、藍色是冬至。夏天太陽走得比較高、比較偏北，冬天比較低、比較偏南。');
+        } });
         inst.describe = describe;
       }
+      showPaths();
       show(o.state && SUN_HOUR[o.state] ? SUN_HOUR[o.state] : 7);
       return inst;
     }

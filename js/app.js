@@ -43,7 +43,49 @@
   }
   function setText(e, text) { e.setAttribute('ui-panel', 'text', text); }
   function disable(e, yes) { e.setAttribute('ui-button', 'disabled', yes !== false); }
-  function clear() { while (ui.firstChild) ui.removeChild(ui.firstChild); }
+  var cleanups = [];   // 換畫面時要收掉的事（例如手把的監聽）
+  function clear() {
+    cleanups.splice(0).forEach(function (f) { try { f(); } catch (e) { /* 沒關係 */ } });
+    while (ui.firstChild) ui.removeChild(ui.firstChild);
+  }
+
+  // 用手把的握把鍵（中指那顆）拿起模型：拿著可以轉手腕看，放開就飛回原位
+  function makeGrabbable(pivot, root, handScale, say) {
+    var tw = scene.systems.tween, held = null, home = null;
+    function pointing(hand) {
+      var rc = hand.components && hand.components.raycaster;
+      return !!rc && (rc.intersectedEls || []).some(function (e) { return root.contains(e); });
+    }
+    function buzz(hand) {
+      try { hand.components['tracked-controls'].controller.gamepad.hapticActuators[0].pulse(0.4, 40); } catch (e) { /* 沒有震動也沒關係 */ }
+    }
+    function grab(hand) {
+      var o = pivot.object3D;
+      home = { parent: o.parent, pos: o.position.clone(), quat: o.quaternion.clone(), scale: o.scale.x };
+      hand.object3D.attach(o);
+      held = hand; buzz(hand);
+      var p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x;
+      var p1 = new THREE.Vector3(0, -0.03, -0.32), q1 = new THREE.Quaternion();
+      tw.add(300, function (e) { if (held !== hand) return; o.position.lerpVectors(p0, p1, e); o.quaternion.slerpQuaternions(q0, q1, e); o.scale.setScalar(s0 + (handScale - s0) * e); });
+      if (say) say('拿起來了！轉動手腕，從各個角度看。另一隻手還是可以點部位。放開握把鍵就會放回原位。');
+    }
+    function release() {
+      if (!held || !home) return;
+      var o = pivot.object3D, h = home; held = null;
+      h.parent.attach(o);
+      var p0 = o.position.clone(), q0 = o.quaternion.clone(), s0 = o.scale.x;
+      tw.add(400, function (e) { if (held) return; o.position.lerpVectors(p0, h.pos, e); o.quaternion.slerpQuaternions(q0, h.quat, e); o.scale.setScalar(s0 + (h.scale - s0) * e); });
+    }
+    ['hand-right', 'hand-left'].forEach(function (id) {
+      var hand = document.getElementById(id);
+      if (!hand) return;
+      var down = function () { if (!held && pivot.parentNode && pointing(hand)) grab(hand); };
+      var up = function () { if (held === hand) release(); };
+      hand.addEventListener('gripdown', down); hand.addEventListener('gripup', up);
+      cleanups.push(function () { hand.removeEventListener('gripdown', down); hand.removeEventListener('gripup', up); });
+    });
+    cleanups.push(function () { held = null; });
+  }
   function fmtTime(ms) {
     var s = Math.round(ms / 1000);
     return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
@@ -257,34 +299,73 @@
     var turn = el(pivot, {});
     var root = el(turn, { position: place.offset || '0 0 0', scale: sc + ' ' + sc + ' ' + sc });
     var side = el(ui, { position: '1.55 1.45 -1.45', rotation: '0 -45 0' });
-    var inst = mdef.build(root, { interactive: true, reveal: true, free: true, state: s.modelState, side: side, info: say, button: button });
-    inst.onPick = function (name) { inst.set(name); say(mdef.say[name] || name); };
-    if (mdef.turnsSun) World.turnSun(0);
-
-    // 下面兩排按鈕：上排是這個模型專用的，下排是轉動、放大、名稱
-    var view = { yaw: 0, tilt: 0, zoom: 1 };
+    var view = { yaw: 0, tilt: 0, zoom: 1 }, inst = null, lastSun = null;
     function apply() {
-      turn.setAttribute('rotation', view.tilt + ' ' + view.yaw + ' 0');
-      turn.setAttribute('scale', view.zoom + ' ' + view.zoom + ' ' + view.zoom);
-      if (mdef.turnsSun) World.turnSun(view.yaw);
-      if (inst.view) inst.view(view);
+      var o3 = turn.object3D;
+      o3.rotation.set(view.tilt * Math.PI / 180, view.yaw * Math.PI / 180, 0);
+      o3.scale.set(view.zoom, view.zoom, view.zoom);
+      if (mdef.turnsSun && lastSun !== view.yaw) { lastSun = view.yaw; World.turnSun(view.yaw); }
+      if (inst && inst.view) inst.view(view);
     }
-    function row(list, y) {
-      var w = list.length > 5 ? 0.3 : 0.34, gap = w + 0.04;
-      list.forEach(function (b, k) {
-        var x = ((k - (list.length - 1) / 2) * gap).toFixed(2), on = !!b.start;
-        var e = button(ui, x + ' ' + y + ' -1.25', on && b.on ? b.on : b.label, { width: w, height: 0.15, fontSize: 28, bg: on ? ZONES.learn.dark : COLORS.card }, function () {
-          b.onPress(e, function (state) { setText(e, state && b.on ? b.on : b.label); paint(e, state ? ZONES.learn.dark : COLORS.card); });
-        });
+    function setView(v) {   // 模型的「從上面看」這類按鈕用
+      var from = { yaw: view.yaw, tilt: view.tilt, zoom: view.zoom }, to = Object.assign({}, from, v);
+      scene.systems.tween.add(500, function (e) {
+        view.yaw = from.yaw + (to.yaw - from.yaw) * e; view.tilt = from.tilt + (to.tilt - from.tilt) * e; view.zoom = from.zoom + (to.zoom - from.zoom) * e; apply();
       });
     }
-    if (inst.tools && inst.tools.length) row(inst.tools, 0.68);
+    inst = mdef.build(root, { interactive: true, reveal: true, free: true, state: s.modelState, side: side, info: say, button: button, setView: setView });
+    inst.onPick = function (name) { inst.set(name); say(mdef.say[name] || name); };
+    if (mdef.turnsSun) World.turnSun(0);
+    if (mdef.grab) makeGrabbable(pivot, root, mdef.grab.scale, say);
+
+    // 搖桿：右手左右轉、上下改角度，左手上下放大縮小（按鈕也可以）
+    var stick = { rx: 0, ry: 0, ly: 0 };
+    ['hand-right', 'hand-left'].forEach(function (id) {
+      var hand = document.getElementById(id);
+      if (!hand) return;
+      var mv = function (ev) {
+        var d = ev.detail || {}, x = Math.abs(d.x) > 0.15 ? d.x : 0, y = Math.abs(d.y) > 0.15 ? d.y : 0;
+        if (id === 'hand-right') { stick.rx = x; stick.ry = y; } else { stick.ly = y; if (!stick.rx && x) stick.rx = x; }
+      };
+      hand.addEventListener('thumbstickmoved', mv);
+      cleanups.push(function () { hand.removeEventListener('thumbstickmoved', mv); });
+    });
+    var lastT = performance.now();
+    var stopStick = scene.systems.tween.everyFrame(function () {
+      var now = performance.now(), dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+      if (!stick.rx && !stick.ry && !stick.ly) return;
+      view.yaw -= stick.rx * 90 * dt;
+      if (mdef.tilt) view.tilt = Math.max(-30, Math.min(90, view.tilt - stick.ry * 60 * dt));
+      view.zoom = Math.max(0.5, Math.min(2.5, view.zoom * (1 - stick.ly * 0.9 * dt)));
+      apply();
+    });
+    cleanups.push(stopStick);
+
+    // 下面幾排按鈕：上面是這個模型專用的，最下面是轉動、放大、名稱
+    function row(list, y) {
+      var w = list.length > 5 ? 0.3 : 0.34, gap = w + 0.04, groups = {};
+      list.forEach(function (b, k) {
+        var x = ((k - (list.length - 1) / 2) * gap).toFixed(2), on = !!b.start;
+        var mark = function (e, state) { setText(e, state && b.on ? b.on : b.label); paint(e, state ? ZONES.learn.dark : COLORS.card); };
+        var e = button(ui, x + ' ' + y + ' -1.25', on && b.on ? b.on : b.label, { width: w, height: 0.15, fontSize: 28, bg: on ? ZONES.learn.dark : COLORS.card }, function () {
+          b.onPress(e, function (state) {
+            if (b.group && state) (groups[b.group] || []).forEach(function (g) { if (g.e !== e) g.mark(g.e, false); });
+            mark(e, state);
+          });
+        });
+        if (b.group) (groups[b.group] = groups[b.group] || []).push({ e: e, mark: function (el2, st) { setText(el2, st && b.on ? b.on : b.label); paint(el2, st ? ZONES.learn.dark : COLORS.card); } });
+      });
+    }
+    var tools = inst.tools || [];
+    var top = tools.filter(function (b) { return b.row === 2; }), mid = tools.filter(function (b) { return b.row !== 2; });
+    if (top.length) row(top, 0.86);
+    if (mid.length) row(mid, 0.68);
     var viewTools = [
       { label: '↺ 轉左', onPress: function () { view.yaw += 30; apply(); } },
       { label: '轉右 ↻', onPress: function () { view.yaw -= 30; apply(); } }
     ];
-    if (mdef.tilt) viewTools.push({ label: '往下看', on: '平視', onPress: function (b, set) { view.tilt = view.tilt ? 0 : 50; set(!!view.tilt); apply(); } });
-    viewTools.push({ label: '放大', onPress: function () { view.zoom = Math.min(2, +(view.zoom + 0.25).toFixed(2)); apply(); } });
+    if (mdef.tilt && !mdef.presets) viewTools.push({ label: '往下看', on: '平視', onPress: function (b, set) { view.tilt = view.tilt ? 0 : 50; set(!!view.tilt); apply(); } });
+    viewTools.push({ label: '放大', onPress: function () { view.zoom = Math.min(2.5, +(view.zoom + 0.25).toFixed(2)); apply(); } });
     viewTools.push({ label: '縮小', onPress: function () { view.zoom = Math.max(0.5, +(view.zoom - 0.25).toFixed(2)); apply(); } });
     if (inst.labels) viewTools.push({ label: '顯示名稱', on: '藏起名稱', onPress: function (b, set) { view.labels = !view.labels; inst.labels(view.labels); set(view.labels); } });
     row(viewTools, 0.5);
