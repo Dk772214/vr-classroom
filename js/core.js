@@ -322,7 +322,7 @@
       if (!/^\d{1,8}$/.test(code)) errors.push(where + '：密碼題的答案只能是 1 到 8 位數字。');
       s.code = code;
     }
-    if (!s.prompt && type !== 'story') warnings.push(where + '：沒有寫題目，學生可能不知道要做什麼。');
+    if (!s.prompt && type !== 'story' && !(type === 'explore' && s.story)) warnings.push(where + '：沒有寫題目，學生可能不知道要做什麼。');
     return { stage: errors.length ? null : s, errors: errors, warnings: warnings };
   }
 

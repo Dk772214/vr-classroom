@@ -218,9 +218,10 @@
 
       // 外太空：遠方的太陽（光從右邊來）
       var outer = this.outerProps = mk(env, { visible: false });
-      mk(outer, { geometry: 'primitive: sphere; radius: 0.9; segmentsWidth: 24; segmentsHeight: 16', position: '14 1.2 -1.45', material: 'shader: flat; color: #fff3c4' });
-      mk(outer, { geometry: 'primitive: circle; radius: 2.2; segments: 32', position: '13.6 1.2 -1.45', rotation: '0 -90 0', material: 'shader: flat; transparent: true; opacity: 0.25; color: #ffd36a; depthWrite: false' });
-      mk(outer, { position: '12 2.4 -1.45', rotation: '0 -90 0', 'ui-panel': { text: '太陽（很遠很遠）', width: 1.6, height: 0.3, fontSize: 40, bg: '#1a1400', color: '#ffe9a8', opacity: 0.7 } });
+      var sunPivot = this.sunPivot = mk(outer, { position: '0 1.15 -1.45' });   // 繞地球中心轉（學習區轉動模型時太陽跟著轉）
+      mk(sunPivot, { geometry: 'primitive: sphere; radius: 0.9; segmentsWidth: 24; segmentsHeight: 16', position: '14 0.05 0', material: 'shader: flat; color: #fff3c4' });
+      mk(sunPivot, { geometry: 'primitive: circle; radius: 2.2; segments: 32', position: '13.6 0.05 0', rotation: '0 -90 0', material: 'shader: flat; transparent: true; opacity: 0.25; color: #ffd36a; depthWrite: false' });
+      mk(sunPivot, { position: '12 1.25 0', rotation: '0 -90 0', 'ui-panel': { text: '太陽（很遠很遠）', width: 1.6, height: 0.3, fontSize: 40, bg: '#1a1400', color: '#ffe9a8', opacity: 0.7 } });
 
       // 草叢：巨大的草、花和石頭（學生縮小成螞蟻那麼小）
       var meadow = this.meadowProps = mk(env, { visible: false });
@@ -282,7 +283,16 @@
       if (t.wall) { this.wall.setAttribute('material', t.wall()); this.ceiling.setAttribute('material', t.ceiling()); }
       this.floor.setAttribute('material', t.floor());
       this.setLight(t.light || DEFAULT_LIGHT);
+      if (this.sunPivot) this.sunPivot.setAttribute('rotation', '0 0 0');
       this.showRoom(true);
+    },
+
+    // 外太空的太陽繞地球中心轉 deg 度（光的方向跟著轉）
+    turnSun: function (deg) {
+      if (!this.sunPivot) return;
+      this.sunPivot.setAttribute('rotation', '0 ' + deg + ' 0');
+      var t = deg * Math.PI / 180, sl = document.getElementById('sunlight');
+      if (sl && this.themeName === 'outer') sl.setAttribute('position', Math.cos(t).toFixed(3) + ' 0 ' + (-Math.sin(t)).toFixed(3));
     },
 
     // 主題的燈光（模型也可以改太陽光的方向）

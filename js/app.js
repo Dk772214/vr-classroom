@@ -158,7 +158,7 @@
       el(gate, { geometry: 'primitive: torus; radius: 0.53; radiusTubular: 0.045; segmentsTubular: 48; segmentsRadial: 8', position: '0 0 0.02', material: 'color: #c9d1dc; metalness: 0.5; roughness: 0.4; src: url(images/tex/metal.jpg)' });
       el(g, { geometry: 'primitive: cylinder; radius: 0.62; height: 0.06; segmentsRadial: 32', position: '0 0.03 0', material: 'color: #3a4252; metalness: 0.4; roughness: 0.5; src: url(images/tex/metal.jpg)' });
       var meta = [m.subject, m.grade].filter(Boolean).join('・');
-      var label = button(g, '0 0.47 0.05', m.title + '\n' + (meta ? meta + '・' : '') + m.stages.length + ' 關',
+      var label = button(g, '0 0.47 0.05', m.title + '\n' + (meta ? meta + '・' : '') + m.stages.length + (m.mode === 'learn' ? ' 頁' : ' 關'),
         { width: 0.98, height: 0.26, fontSize: 34, bold: false, bg: zone.dark, border: zone.color },
         function () { enterPortal(m, gate, swirl, portals); });
       portals.push(label);
@@ -231,8 +231,68 @@
     });
   }
 
+  // ---------- 學習區：自由觀察的頁面（沒有題目，可以轉、放大、看名稱、調時間） ----------
+  function showLearnPage() {
+    var m = run.mission, i = run.index, s = m.stages[i], last = i === m.stages.length - 1;
+    clear();
+    panel(ui, '0 2.42 -2.2', { text: '觀察 ' + (i + 1) + ' / ' + m.stages.length, width: 0.8, height: 0.12, fontSize: 28, bg: '#0d1530', opacity: 0.8 });
+    World.setMap('學習：' + m.title + '\n第 ' + (i + 1) + ' / ' + m.stages.length + ' 頁');
+    panel(ui, '0 2.2 -2.2', { text: s.title, width: 2.4, height: 0.18, fontSize: 40, bold: true, bg: ZONES.learn.dark, border: ZONES.learn.color });
+    var info = panel(ui, '0 1.95 -2.2', { text: '', width: 2.4, height: 0.24, fontSize: 32, opacity: 0 });
+    function say(t) { info.setAttribute('ui-panel', { text: t || '', bg: '#2f5d8a', opacity: t ? 0.9 : 0 }); }
+
+    // 左邊：觀察重點和翻頁
+    var left = el(ui, { position: '-1.55 0 -1.45', rotation: '0 45 0' });
+    panel(left, '0 1.5 0', { text: [s.story, s.prompt].filter(Boolean).join('\n\n') || '自由觀察看看。', width: 1.0, height: 0.86, fontSize: 34, align: 'left', valign: 'top' });
+    if (i > 0) button(left, '-0.26 0.92 0', '上一頁', { width: 0.46, height: 0.16, bg: COLORS.dim, fontSize: 34 }, function () { goStage(i - 1); });
+    button(left, '0.26 0.92 0', last ? '觀察完成' : '下一頁', { width: 0.46, height: 0.16, bg: COLORS.good, fontSize: 34 }, function () { if (last) showEnding(); else goStage(i + 1); });
+    button(left, '-0.26 0.72 0', '畫面置中', { width: 0.46, height: 0.15, bg: COLORS.dim, fontSize: 30 }, recenter);
+    button(left, '0.26 0.72 0', '回大廳', { width: 0.46, height: 0.15, bg: COLORS.dim, fontSize: 30 }, function () { showHome(); });
+    if (s.model) button(left, '0 0.54 0', '模型回到一開始', { width: 0.98, height: 0.14, bg: COLORS.dim, fontSize: 28 }, function () { goStage(i); });
+
+    var mdef = s.model && window.VRModels && window.VRModels[s.model];
+    if (!mdef) return;
+    var place = mdef.free || mdef.center, sc = place.scale || 1;
+    var pivot = el(ui, { position: place.pos });
+    var turn = el(pivot, {});
+    var root = el(turn, { position: place.offset || '0 0 0', scale: sc + ' ' + sc + ' ' + sc });
+    var side = el(ui, { position: '1.55 1.45 -1.45', rotation: '0 -45 0' });
+    var inst = mdef.build(root, { interactive: true, reveal: true, free: true, state: s.modelState, side: side, info: say, button: button });
+    inst.onPick = function (name) { inst.set(name); say(mdef.say[name] || name); };
+    if (mdef.turnsSun) World.turnSun(0);
+
+    // 下面兩排按鈕：上排是這個模型專用的，下排是轉動、放大、名稱
+    var view = { yaw: 0, tilt: 0, zoom: 1 };
+    function apply() {
+      turn.setAttribute('rotation', view.tilt + ' ' + view.yaw + ' 0');
+      turn.setAttribute('scale', view.zoom + ' ' + view.zoom + ' ' + view.zoom);
+      if (mdef.turnsSun) World.turnSun(view.yaw);
+      if (inst.view) inst.view(view);
+    }
+    function row(list, y) {
+      var w = list.length > 5 ? 0.3 : 0.34, gap = w + 0.04;
+      list.forEach(function (b, k) {
+        var x = ((k - (list.length - 1) / 2) * gap).toFixed(2), on = !!b.start;
+        var e = button(ui, x + ' ' + y + ' -1.25', on && b.on ? b.on : b.label, { width: w, height: 0.15, fontSize: 28, bg: on ? ZONES.learn.dark : COLORS.card }, function () {
+          b.onPress(e, function (state) { setText(e, state && b.on ? b.on : b.label); paint(e, state ? ZONES.learn.dark : COLORS.card); });
+        });
+      });
+    }
+    if (inst.tools && inst.tools.length) row(inst.tools, 0.68);
+    var viewTools = [
+      { label: '↺ 轉左', onPress: function () { view.yaw += 30; apply(); } },
+      { label: '轉右 ↻', onPress: function () { view.yaw -= 30; apply(); } }
+    ];
+    if (mdef.tilt) viewTools.push({ label: '往下看', on: '平視', onPress: function (b, set) { view.tilt = view.tilt ? 0 : 50; set(!!view.tilt); apply(); } });
+    viewTools.push({ label: '放大', onPress: function () { view.zoom = Math.min(2, +(view.zoom + 0.25).toFixed(2)); apply(); } });
+    viewTools.push({ label: '縮小', onPress: function () { view.zoom = Math.max(0.5, +(view.zoom - 0.25).toFixed(2)); apply(); } });
+    if (inst.labels) viewTools.push({ label: '顯示名稱', on: '藏起名稱', onPress: function (b, set) { view.labels = !view.labels; inst.labels(view.labels); set(view.labels); } });
+    row(viewTools, 0.5);
+  }
+
   function showStage() {
     var m = run.mission, s = m.stages[run.index], learn = m.mode === 'learn';
+    if (learn && (s.type === 'explore' || s.type === 'story')) { showLearnPage(); return; }
     run.stageWrong = 0; run.stageHints = 0; run.stageStart = performance.now();
     clear();
     panel(ui, '0 2.42 -2.2', { text: progressText(m, run.index, '　'), width: 2.4, height: 0.12, fontSize: 28, bg: '#0d1530', opacity: 0.8 });
@@ -334,15 +394,15 @@
     var m = run.mission;
     clear(); beep('win'); World.celebrate();
     World.setMap(mapTitle() + progressText(m, m.stages.length, '\n'));
-    panel(ui, '0 2.1 -2.2', { text: '任務完成！', width: 2.4, height: 0.28, fontSize: 72, bold: true, bg: COLORS.good });
+    panel(ui, '0 2.1 -2.2', { text: m.mode === 'learn' ? '觀察完成！' : '任務完成！', width: 2.4, height: 0.28, fontSize: 72, bold: true, bg: COLORS.good });
     panel(ui, '0 1.55 -2.2', { text: m.ending || '你完成了「' + m.title + '」！', width: 2.4, height: 0.72, fontSize: 42, align: 'left' });
     panel(ui, '0 1.07 -2.15', {
-      text: m.mode === 'learn' ? '學習完成，答錯的地方都是學到新東西的機會。' : '用時 ' + fmtTime(performance.now() - run.start) + '　看提示 ' + run.hints + ' 次　答錯 ' + run.wrong + ' 次',
+      text: m.mode === 'learn' ? '想再看清楚一點，隨時可以回來再看一次。' : '用時 ' + fmtTime(performance.now() - run.start) + '　看提示 ' + run.hints + ' 次　答錯 ' + run.wrong + ' 次',
       width: 2.2, height: 0.14, fontSize: 34, bg: COLORS.dim
     });
     report('完成', { seconds: Math.round((performance.now() - run.start) / 1000) });
     if (m.reflect && m.reflect.length) showReflect(m);
-    button(ui, '-0.4 0.78 -2.0', '再玩一次', { width: 0.6, height: 0.18 }, function () { startMission(m); });
+    button(ui, '-0.4 0.78 -2.0', m.mode === 'learn' ? '再看一次' : '再玩一次', { width: 0.6, height: 0.18 }, function () { startMission(m); });
     button(ui, '0.4 0.78 -2.0', '回大廳', { width: 0.6, height: 0.18, bg: COLORS.dim }, function () { showHome(); });
     sideButtons();
   }
