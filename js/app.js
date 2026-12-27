@@ -514,6 +514,17 @@
     scene = document.querySelector('a-scene');
     ui = document.getElementById('ui');
     World.build(scene, { comfort: CFG.comfort });
+    // 在 VR 裡也看得到程式錯誤（網頁左上角的紅框戴著頭盔時看不到）
+    var errPanel = null;
+    function showError() {
+      var list = (window.__vrErrors || []).slice(-3);
+      if (!list.length) return;
+      var text = '程式錯誤，請拍照給老師或 Claude：\n' + list.join('\n');
+      if (!errPanel) errPanel = el(document.getElementById('camera'), { position: '0 0.32 -1.2', 'ui-panel': { text: text, width: 1.1, height: 0.3, fontSize: 30, bg: '#b3261e', align: 'left' } });
+      else errPanel.setAttribute('ui-panel', 'text', text);
+    }
+    window.addEventListener('error', function () { setTimeout(showError, 0); });
+    showError();
     panel(ui, '0 1.6 -2.2', { text: '載入任務中…', width: 1.6, height: 0.3, fontSize: 48 });
     dataReady.then(function () { showHome(); });
     scene.addEventListener('enter-vr', function () { setTimeout(recenter, 600); });

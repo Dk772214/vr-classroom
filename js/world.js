@@ -21,15 +21,27 @@
     },
     cancelAll: function () { this.list = []; },
     tick: function (time, dt) {
-      var keep = [];
-      this.list.forEach(function (t) {
-        if (t.start < 0) t.start = time;
-        var k = Math.min(1, (time - t.start) / t.ms);
-        var e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // 慢進慢出
-        t.step(e, k);
-        if (k < 1) keep.push(t); else if (t.done) t.done();
+      // 先把這一格要跑的動畫拿出來；動畫結束時新加的動畫會放進新的 this.list，不會被蓋掉
+      var running = this.list, keep = [], finished = [];
+      this.list = [];
+      running.forEach(function (t) {
+        try {
+          if (t.start < 0) t.start = time;
+          var k = Math.min(1, (time - t.start) / t.ms);
+          var e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // 慢進慢出
+          t.step(e, k);
+          if (k < 1) keep.push(t); else finished.push(t);
+        } catch (err) {
+          window.dispatchEvent(new ErrorEvent('error', { message: String(err && err.message || err) }));
+        }
       });
-      this.list = keep;
+      this.list = keep.concat(this.list);
+      finished.forEach(function (t) {
+        if (!t.done) return;
+        try { t.done(); } catch (err) {
+          window.dispatchEvent(new ErrorEvent('error', { message: String(err && err.message || err) }));
+        }
+      });
       var s = (dt || 16) / 1000;
       this.frames.slice().forEach(function (f) { f.fn(); });
       this.spinners.forEach(function (sp) { if (sp.on) sp.obj.rotation.z += sp.speed * s; });
