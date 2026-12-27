@@ -137,7 +137,7 @@
 
   var M = {};
 
-  // ---------- 月相：地球在中間，月亮繞著地球轉，太陽在右邊很遠的地方 ----------
+  // ---------- 月相：地球在中間，月亮繞著地球轉，太陽是模型右邊的一盞燈（陽光從右邊照過來） ----------
   var MOON_STATES = ['新月', '眉月', '上弦月', '盈凸月', '滿月', '虧凸月', '下弦月', '殘月'];
   var MOON_SAY = {
     '新月': '新月：月亮跑到地球和太陽中間，亮的那面背對地球，幾乎看不到。',
@@ -149,12 +149,34 @@
     '下弦月': '下弦月：左半邊亮，看起來像半個圓。',
     '殘月': '殘月：只剩左邊細細的一彎，快要回到新月了。'
   };
+  // 月相小卡的大小：平常小一點放在模型左邊，按「從地球看」放大並往中間靠
+  var CARD_S = 0.62;
+  function cardBig(card, big) {
+    if (!card) return;
+    card.object3D.scale.setScalar(big ? 1.05 : CARD_S);
+    card.object3D.position.set(big ? 0.2 : 0, big ? 0.05 : 0, big ? 0.12 : 0);
+  }
+  // 模型旁邊的太陽燈：一顆發光的球，加上幾道平行的陽光照向地球（x 是太陽的位置，往 -x 照）
+  function sunLamp(root, x, reach) {
+    var g = mk(root, { position: x + ' 0 0' });
+    mk(g, { geometry: 'primitive: sphere; radius: 0.1; segmentsWidth: 24; segmentsHeight: 16', material: 'shader: flat; color: #fff1b0' });
+    mk(g, { geometry: 'primitive: sphere; radius: 0.16; segmentsWidth: 16; segmentsHeight: 10', material: 'shader: flat; color: #ffc94a; transparent: true; opacity: 0.25; depthWrite: false' });
+    mk(g, { position: '0 0.21 0', 'ui-panel': { text: '太陽', width: 0.18, height: 0.08, fontSize: 32, bold: true, bg: '#3a2a00', color: '#ffe9a8', opacity: 0.85 } });
+    var len = x + reach - 0.14;
+    [[-0.17, -0.36], [-0.17, 0], [-0.17, 0.36], [0.17, -0.36], [0.17, 0], [0.17, 0.36]].forEach(function (yz) {
+      seg(g, [-0.14, yz[0], yz[1]], [-0.14 - len, yz[0], yz[1]], 0.003, '#ffd36a').setAttribute('material', 'shader: flat; color: #ffd36a; transparent: true; opacity: 0.55');
+      mk(g, { geometry: 'primitive: cone; radiusBottom: 0.014; radiusTop: 0; height: 0.035; segmentsRadial: 6', position: (-0.3) + ' ' + yz[0] + ' ' + yz[1], rotation: '0 0 90', material: 'shader: flat; color: #ffd36a' });
+    });
+    mk(g, { position: '-0.36 0.26 0.36', 'ui-panel': { text: '陽光', width: 0.14, height: 0.06, fontSize: 26, bg: '#3a2a00', color: '#ffe9a8', opacity: 0.75 } });
+    return g;
+  }
   function nearestPhase(a) { return MOON_STATES[Math.round((((a % 360) + 360) % 360) / 45) % 8]; }
   M.moon = {
-    center: { pos: '0 1.15 -1.45', scale: 1 },
+    center: { pos: '0.08 1.15 -1.5', scale: 1 },
     side: { pos: '-1.45 1.2 -1.5', scale: 0.7 },   // 不旋轉：太陽光固定從右邊（+X）來
-    free: { pos: '0 1.15 -1.45', scale: 1 },       // 自由觀察：繞地球中心轉，太陽跟著一起轉
-    tilt: true, turnsSun: true, presets: true, compact: true,
+    free: { pos: '0.08 1.15 -1.5', scale: 1 },       // 自由觀察：繞地球中心轉，太陽跟著一起轉
+    card: { pos: '-1.0 1.3 -1.45', rot: '0 25 0' },  // 「從地球看」小卡：放在模型左邊，畫面中間附近
+    tilt: true, turnsSun: true, presets: true, compact: true, ownSun: true,   // 太陽做成模型旁邊的燈，不放在很遠的地方
     states: MOON_STATES, views: ['從上面看'], say: MOON_SAY,
     build: function (root, o) {
       var R = 0.45, inst = { onPick: null }, angle = 0, auto = null, lastCard = -99;
@@ -163,8 +185,9 @@
       mk(root, { geometry: 'primitive: torus; radius: ' + R + '; radiusTubular: 0.004; segmentsTubular: 72; segmentsRadial: 4', rotation: '90 0 0', material: 'shader: flat; color: #6a7aa8; transparent: true; opacity: 0.7' });
       var moon = mk(root, { 'cv-sphere': 'radius: 0.05; kind: moon', position: R + ' 0 0' });
       mk(root, { position: '0 -0.2 0.5', 'ui-panel': { text: '月亮繞地球轉的方向 ↺', width: 0.5, height: 0.07, fontSize: 26, bg: '#0d1530', opacity: 0.6 } });
-      mk(root, { position: '0.62 0.12 0', 'ui-panel': { text: '往太陽 →', width: 0.22, height: 0.07, fontSize: 26, bg: '#3a2a00', color: '#ffe9a8', opacity: 0.7 } });
+      sunLamp(root, 0.82, R + 0.08);
       var card = o.side ? mk(o.side, { 'phase-card': { angle: 0, name: '新月', show: !!o.reveal } }) : null;
+      if (card) card.object3D.scale.setScalar(CARD_S);
       var names = [];
       MOON_STATES.forEach(function (name, i) {
         var t = i * 45 * Math.PI / 180, x = (Math.cos(t) * R).toFixed(3), z = (-Math.sin(t) * R).toFixed(3);
@@ -204,7 +227,7 @@
           { main: true, label: '◀ 月亮', onPress: function () { step(-1); } },
           { main: true, label: '▶ 自動播放', on: '❚❚ 暫停', onPress: function (btn, set) {
             if (auto) { stopAuto(); set(false); angle = angle % 360; if (o.info) o.info(MOON_SAY[nearestPhase(angle)]); return; }
-            set(true); if (o.info) o.info('月亮繞地球轉一圈大約 29.5 天（這裡加快了）。看右邊小卡的月亮怎麼變。');
+            set(true); if (o.info) o.info('月亮繞地球轉一圈大約 29.5 天（這裡加快了）。看左邊小卡的月亮怎麼變。');
             auto = everyFrame(root, function (dt) {
               angle += 18 * speeds[sp] * dt; place(angle);
               var d = Math.floor((angle % 360) / 360 * 29.5);
@@ -213,12 +236,12 @@
           } },
           { main: true, label: '月亮 ▶', onPress: function () { step(1); } },
           { label: '速度 1 倍', onPress: function (btn) { sp = (sp + 1) % speeds.length; btn.setAttribute('ui-panel', 'text', '速度 ' + speeds[sp] + ' 倍'); } },
-          { row: 2, group: 'view', label: '從上面看', on: '從上面看', start: o.state === '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 85 }); set(true); if (o.info) o.info('從上面看：月亮被照亮的一面一直朝著右邊的太陽。'); } },
+          { row: 2, group: 'view', label: '從上面看', on: '從上面看', start: o.state === '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 85 }); set(true); if (o.info) o.info('從上面看：月亮被照亮的一面一直朝著太陽。'); } },
           { row: 2, group: 'view', label: '從側面看', on: '從側面看', start: o.state !== '從上面看', onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 0 }); set(true); } },
           { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
             big = !big; set(big);
-            if (card) { card.object3D.scale.setScalar(big ? 1.6 : 1); card.object3D.position.set(big ? -0.25 : 0, big ? 0.1 : 0, big ? 0.15 : 0); }
-            if (o.info) o.info(big ? '右邊放大的是站在地球上抬頭看到的月亮。' : '');
+            cardBig(card, big);
+            if (o.info) o.info(big ? '左邊放大的是站在地球上抬頭看到的月亮。' : '');
           } }
         ];
       }
@@ -253,19 +276,20 @@
   // 時間比例是真的：地球自轉 1 天、月亮繞地球 27.3 天（月相 29.5 天）、地球繞太陽 365 天。大小和距離沒有照比例。
   var YEAR = 365.25, SIDEREAL = 27.32, SYNODIC = 29.53;
   M.orrery = {
-    free: { pos: '0 1.1 -1.65', scale: 1 },
-    center: { pos: '0 1.1 -1.65', scale: 1 },
+    free: { pos: '0.12 1.1 -1.7', scale: 1 },
+    center: { pos: '0.12 1.1 -1.7', scale: 1 },
+    card: { pos: '-1.0 1.3 -1.45', rot: '0 25 0' },
     side: { pos: '-1.45 1.2 -1.5', scale: 0.6 },
     tilt: true, presets: true, compact: true, ownSun: true,
     states: MOON_STATES, say: MOON_SAY,
     build: function (root, o) {
-      var inst = { onPick: null }, RE = 0.7, RM = 0.2, t = 0, play = null, beamOn = true, big = false, lastCard = -99, lastDay = -1;
+      var inst = { onPick: null }, RE = 0.55, RM = 0.17, t = 0, play = null, beamOn = true, big = false, lastCard = -99, lastDay = -1;
       var speeds = [1, 3, 7], sp = 0;
       var sun = mk(root, { geometry: 'primitive: sphere; radius: 0.11; segmentsWidth: 24; segmentsHeight: 16', material: 'shader: flat; color: #fff1b0' });
       mk(root, { geometry: 'primitive: sphere; radius: 0.17; segmentsWidth: 16; segmentsHeight: 10', material: 'shader: flat; color: #ffc94a; transparent: true; opacity: 0.25; depthWrite: false' });
       label(root, '0 0.2 0', '太陽', 0.16);
       mk(root, { geometry: 'primitive: torus; radius: ' + RE + '; radiusTubular: 0.003; segmentsTubular: 96; segmentsRadial: 4', rotation: '90 0 0', material: 'shader: flat; color: #6a7aa8; transparent: true; opacity: 0.6' });
-      mk(root, { position: '0 -0.12 ' + (RE + 0.22), 'ui-panel': { text: '地球繞太陽轉一圈：一年', width: 0.5, height: 0.065, fontSize: 24, bg: '#0d1530', opacity: 0.6 } });
+      mk(root, { position: '0 -0.12 ' + (RE + 0.25), 'ui-panel': { text: '地球繞太陽轉一圈：一年', width: 0.5, height: 0.065, fontSize: 24, bg: '#0d1530', opacity: 0.6 } });
       // 陽光：從太陽照向地球的一道光
       var beam = mk(root, {});
       mk(beam, { geometry: 'primitive: plane; width: ' + (RE - 0.2).toFixed(2) + '; height: 0.12', position: ((RE + 0.12) / 2 - 0.02).toFixed(3) + ' 0 0', rotation: '-90 0 0', material: 'shader: flat; color: #ffd36a; transparent: true; opacity: 0.16; side: double; depthWrite: false' });
@@ -296,6 +320,7 @@
         if (c) c.sunObj = sun.object3D; else e.addEventListener('componentinitialized', function () { if (e.components['sunlit-sphere']) e.components['sunlit-sphere'].sunObj = sun.object3D; });
       });
       var card = o.side ? mk(o.side, { 'phase-card': { angle: 0, name: '新月', show: true } }) : null;
+      if (card) card.object3D.scale.setScalar(CARD_S);
       var E0 = -Math.PI / 2;   // 一開始地球在靠近學生的那一邊
       var st = MOON_STATES.indexOf(o.state), M0 = E0 + Math.PI + (st < 0 ? 0 : st * 45) * Math.PI / 180;
       function phaseAt(tt) {
@@ -347,8 +372,8 @@
           { row: 2, group: 'view', label: '斜斜的看', on: '斜斜的看', start: true, onPress: function (btn, set) { if (o.setView) o.setView({ tilt: 35 }); set(true); } },
           { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
             big = !big; set(big);
-            if (card) { card.object3D.scale.setScalar(big ? 1.6 : 1); card.object3D.position.set(big ? -0.25 : 0, big ? 0.1 : 0, big ? 0.15 : 0); }
-            if (o.info) o.info(big ? '右邊放大的是站在地球上抬頭看到的月亮。' : '');
+            cardBig(card, big);
+            if (o.info) o.info(big ? '左邊放大的是站在地球上抬頭看到的月亮。' : '');
           } }
         ];
         if (o.setView) o.setView({ tilt: 35 });

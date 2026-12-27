@@ -334,7 +334,8 @@
     var pivot = el(ui, { position: place.pos });
     var turn = el(pivot, {});
     var root = el(turn, { position: place.offset || '0 0 0', scale: sc + ' ' + sc + ' ' + sc });
-    var side = el(ui, { position: '1.55 1.45 -1.45', rotation: '0 -45 0' });
+    var sp = mdef.card || { pos: '1.55 1.45 -1.45', rot: '0 -45 0' };   // 月相小卡放在模型左邊，投影到大螢幕也看得到
+    var side = el(ui, { position: sp.pos, rotation: sp.rot });
     var view = { yaw: 0, tilt: 0, zoom: 1 }, inst = null, lastSun = null;
     function apply() {
       var o3 = turn.object3D;
@@ -381,22 +382,28 @@
     });
     cleanups.push(stopStick);
 
-    // 下面幾排按鈕：上面是這個模型專用的，最下面是轉動、放大、名稱
-    function row(list, y, bucket) {
-      var w = list.length > 5 ? 0.3 : 0.34, gap = w + 0.04, groups = {};
-      list.forEach(function (b, k) {
-        var x = ((k - (list.length - 1) / 2) * gap).toFixed(2), on = !!b.start;
+    // 按鈕都放在右邊的直立面板，中間只留模型：上面是這個模型專用的，下面是轉動、放大、名稱
+    var tp = el(ui, { position: '1.45 0 -1.2', rotation: '0 -50 0' });
+    panel(tp, '0 1.86 0', { text: '觀察工具', width: 0.74, height: 0.11, fontSize: 30, bold: true, bg: ZONES.learn.dark, border: ZONES.learn.color });
+    var groups = {}, slot = 0, ty = 1.7;
+    function putTools(list, bucket) {   // 兩欄排下去；一組按完換下一行開始
+      if (!list.length) return;
+      if (slot % 2) { slot++; }
+      list.forEach(function (b) {
+        var x = slot % 2 ? 0.19 : -0.19, y = ty - Math.floor(slot / 2) * 0.155, on = !!b.start;
+        slot++;
         var mark = function (e, state) { setText(e, state && b.on ? b.on : b.label); paint(e, state ? ZONES.learn.dark : COLORS.card); };
-        var e = button(ui, x + ' ' + y + ' -1.25', on && b.on ? b.on : b.label, { width: w, height: 0.15, fontSize: 28, bg: on ? ZONES.learn.dark : COLORS.card }, function () {
+        var e = button(tp, x.toFixed(2) + ' ' + y.toFixed(3) + ' 0', on && b.on ? b.on : b.label, { width: 0.35, height: 0.13, fontSize: 28, bg: on ? ZONES.learn.dark : COLORS.card }, function () {
           b.onPress(e, function (state) {
             if (b.group && state) (groups[b.group] || []).forEach(function (g) { if (g.e !== e) g.mark(g.e, false); });
             mark(e, state);
           });
         });
-        if (b.group) (groups[b.group] = groups[b.group] || []).push({ e: e, mark: function (el2, st) { setText(el2, st && b.on ? b.on : b.label); paint(el2, st ? ZONES.learn.dark : COLORS.card); } });
+        if (b.group) (groups[b.group] = groups[b.group] || []).push({ e: e, mark: mark });
         if (b.ref) b.ref(e, function (state) { mark(e, state); });
         if (bucket) { bucket.push(e); e.setAttribute('visible', false); disable(e, true); }
       });
+      slot += slot % 2; ty -= 0.04;   // 每一組中間空一點
     }
     var tools = (inst.tools || []).slice();
     if (grabber) tools.push({ label: '拿到手上', on: '放回去', ref: function (e, mark) { grabber.onChange = mark; }, onPress: function () {
@@ -410,23 +417,20 @@
     viewTools.push({ label: '放大', onPress: function () { view.zoom = Math.min(2.5, +(view.zoom + 0.25).toFixed(2)); apply(); } });
     viewTools.push({ label: '縮小', onPress: function () { view.zoom = Math.max(0.5, +(view.zoom - 0.25).toFixed(2)); apply(); } });
     if (inst.labels) viewTools.push({ label: '顯示名稱', on: '藏起名稱', onPress: function (b, set) { view.labels = !view.labels; inst.labels(view.labels); set(view.labels); } });
+    var r2 = function (b) { return b.row === 2; }, r1 = function (b) { return b.row !== 2; };
     if (mdef.compact) {
-      // 畫面乾淨一點：平常只留幾個主要按鈕，其他（含轉動、放大）收在「更多」裡，用搖桿也能轉
+      // 平常只留幾個主要按鈕，其他（含轉動、放大）收在「更多」裡，用搖桿也能轉
       var mains = tools.filter(function (b) { return b.main; }), menu = [], open = false;
       var rest = tools.filter(function (b) { return !b.main; });
       mains.push({ label: '☰ 更多', on: '收起 ▲', onPress: function (btn, set) {
         open = !open; set(open);
         menu.forEach(function (e) { e.setAttribute('visible', open); disable(e, !open); });
       } });
-      row(mains, 0.7);
-      var r2 = rest.filter(function (b) { return b.row === 2; }), r1 = rest.filter(function (b) { return b.row !== 2; }), y = 0.52;
-      [r1, r2, viewTools].forEach(function (list) { if (list.length) { row(list, y.toFixed(2), menu); y -= 0.17; } });
+      putTools(mains);
+      putTools(rest.filter(r1), menu); putTools(rest.filter(r2), menu); putTools(viewTools, menu);
       return;
     }
-    var top = tools.filter(function (b) { return b.row === 2; }), mid = tools.filter(function (b) { return b.row !== 2; });
-    if (top.length) row(top, 0.86);
-    if (mid.length) row(mid, 0.68);
-    row(viewTools, 0.5);
+    putTools(tools.filter(r2)); putTools(tools.filter(r1)); putTools(viewTools);
   }
 
   function showStage() {
@@ -485,7 +489,8 @@
     if (mdef) {
       var place = (centerModel || mdef.scene) ? mdef.center : mdef.side, sc = place.scale;
       var mroot = el(ui, { position: place.pos, scale: sc + ' ' + sc + ' ' + sc, rotation: place.rot || '0 0 0' });
-      var side = centerModel && s.model === 'moon' ? el(ui, { position: '-1.55 1.4 -1.5', rotation: '0 42 0' }) : null;
+      var side = centerModel && mdef.card ? el(ui, { position: mdef.card.pos, rotation: mdef.card.rot }) : null;
+      if (mdef.ownSun && World.farSun) { World.farSun(false); cleanups.push(function () { World.farSun(true); }); }
       ctx.model = mdef.build(mroot, {
         interactive: centerModel, reveal: s.type === 'explore' || s.type === 'story',
         state: s.modelState, side: side, controls: area, button: button
