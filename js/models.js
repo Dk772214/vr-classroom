@@ -186,6 +186,16 @@
       var moon = mk(root, { 'cv-sphere': 'radius: 0.05; kind: moon', position: R + ' 0 0' });
       mk(root, { position: '0 -0.2 0.5', 'ui-panel': { text: '月亮繞地球轉的方向 ↺', width: 0.5, height: 0.07, fontSize: 26, bg: '#0d1530', opacity: 0.6 } });
       sunLamp(root, 0.82, R + 0.08);
+      // 觀察者：站在地球上、面向月亮的一個小人，虛線是他看月亮的視線（看到的樣子就是左邊的小卡）
+      var obs = mk(root, {}), seeOn = true;
+      var man = mk(obs, { position: '0.128 0 0', rotation: '0 0 -90' });   // 小人的頭朝外（朝月亮）
+      mk(man, { geometry: 'primitive: cylinder; radius: 0.009; height: 0.042; segmentsRadial: 8', position: '0 0.021 0', material: 'shader: flat; color: #ff8a3d' });
+      mk(man, { geometry: 'primitive: sphere; radius: 0.013; segmentsWidth: 10; segmentsHeight: 8', position: '0 0.054 0', material: 'shader: flat; color: #ffd0a8' });
+      [-1, 1].forEach(function (sd) { seg(man, [0, 0.034, 0], [0.018 * sd, 0.012, 0], 0.004, '#ff8a3d').setAttribute('material', 'shader: flat; color: #ff8a3d'); });
+      for (var dx = 0.2; dx < R - 0.07; dx += 0.034) {
+        mk(obs, { geometry: 'primitive: cylinder; radius: 0.0035; height: 0.018; segmentsRadial: 5', position: (dx + 0.009).toFixed(3) + ' 0 0', rotation: '0 0 90', material: 'shader: flat; color: #ffb46b' });
+      }
+      var obsLabel = mk(root, { 'ui-panel': { text: '觀察者', width: 0.16, height: 0.065, fontSize: 28, bold: true, bg: '#4a2400', color: '#ffd9b8', opacity: 0.85, radius: 0.02, padding: 0.01 } });
       var card = o.side ? mk(o.side, { 'phase-card': { angle: 0, name: '新月', show: !!o.reveal } }) : null;
       if (card) card.object3D.scale.setScalar(CARD_S);
       var names = [];
@@ -205,6 +215,8 @@
       function place(a) {
         var t = a * Math.PI / 180;
         moon.object3D.position.set(Math.cos(t) * R, 0, -Math.sin(t) * R);
+        obs.object3D.rotation.y = t;
+        obsLabel.object3D.position.set(Math.cos(t) * 0.17, 0.11, -Math.sin(t) * 0.17);
         if (card && Math.abs(a - lastCard) >= 2) { lastCard = a; card.setAttribute('phase-card', { angle: a % 360, name: nearestPhase(a) }); }
       }
       function stopAuto() { if (auto) { auto(); auto = null; } }
@@ -241,7 +253,11 @@
           { row: 2, label: '從地球看', on: '從地球看', onPress: function (btn, set) {
             big = !big; set(big);
             cardBig(card, big);
-            if (o.info) o.info(big ? '左邊放大的是站在地球上抬頭看到的月亮。' : '');
+            if (o.info) o.info(big ? '左邊放大的是地球上的觀察者，順著虛線抬頭看到的月亮。' : '');
+          } },
+          { label: '觀察者', on: '觀察者', start: true, onPress: function (btn, set) {
+            seeOn = !seeOn; set(seeOn); obs.setAttribute('visible', seeOn); obsLabel.setAttribute('visible', seeOn);
+            if (o.info && seeOn) o.info('橘色小人站在地球上面向月亮的地方，虛線是他看月亮的視線。他看到的樣子就是左邊的小卡。');
           } }
         ];
       }
