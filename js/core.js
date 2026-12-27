@@ -21,6 +21,8 @@
   };
   var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼', wire: '接電路', match: '配對', fill: '填空', spot: '找位置' };
 
+  // 學習：答錯不扣分、直接給提示；闖關：原本的解謎流程（預設）
+  var MODE_MAP = { '學習': 'learn', '學習區': 'learn', '教學': 'learn', learn: 'learn', '闖關': 'challenge', '闖關區': 'challenge', '解謎': 'challenge', challenge: 'challenge' };
   var THEME_MAP = {
     '太空': 'space', '太空站': 'space', 'space': 'space',
     '實驗室': 'lab', 'lab': 'lab',
@@ -35,7 +37,7 @@
     '題目': 'prompt', '選項': 'options', '答案': 'answer', '提示': 'hint',
     '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image',
     '艙名': 'module', '線索': 'clue', '線索位置': 'cluePos', '燈光顏色': 'light',
-    '360照片': 'pano', '360 照片': 'pano', '360度照片': 'pano', '360 度照片': 'pano', '反思題': 'reflect'
+    '360照片': 'pano', '360 照片': 'pano', '360度照片': 'pano', '360 度照片': 'pano', '反思題': 'reflect', '傳送門圖片': 'portal', '模式': 'mode', '類型': 'mode'
   };
 
   var CLUE_POS = {
@@ -102,7 +104,7 @@
         m = byId[id] = { id: id, title: '', stages: [], _row: r + 1 };
         missions.push(m);
       }
-      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme', 'reflect'].forEach(function (pair) {
+      ['missionTitle:title', 'subject', 'grade', 'unit', 'intro', 'ending', 'theme', 'reflect', 'portal', 'mode'].forEach(function (pair) {
         var p = pair.split(':'), from = p[0], to = p[1] || p[0];
         if (!m[to] && o[from]) m[to] = o[from];
       });
@@ -280,6 +282,8 @@
         title: str(m.title) || name,
         subject: str(m.subject), grade: str(m.grade), unit: str(m.unit),
         intro: str(m.intro), ending: str(m.ending), reflect: splitList(m.reflect).map(String),
+        portal: str(m.portal),
+        mode: MODE_MAP[str(m.mode)] || MODE_MAP[str(m.mode).toLowerCase()] || 'challenge',
         theme: THEME_MAP[str(m.theme)] || THEME_MAP[str(m.theme).toLowerCase()] || 'space',
         stages: []
       };

@@ -3,12 +3,13 @@
     {
       "id": "tutorial",
       "title": "新手教學：學會操作",
+      "mode": "學習",
       "subject": "通用",
       "grade": "全年級",
       "unit": "第一次戴頭盔",
       "theme": "實驗室",
       "intro": "歡迎來到 VR 解謎教室！\n用手把射出的光線指著按鈕，再按食指的扳機，就能選擇。\n先用三個小關卡練習看看。",
-      "ending": "你已經會操作了！回到首頁，挑一個正式任務吧。",
+      "ending": "你已經會操作了！回到傳送門大廳，挑一個任務吧。",
       "stages": [
         {
           "type": "故事",
@@ -45,6 +46,7 @@
     {
       "id": "space-station-circuit",
       "title": "失聯的太空站：電路修復",
+      "mode": "闖關",
       "subject": "自然",
       "grade": "四上",
       "unit": "好玩的電路",
@@ -165,6 +167,7 @@
     {
       "id": "direction-adventure",
       "title": "方位小探險",
+      "mode": "學習",
       "subject": "社會",
       "grade": "三、四年級",
       "unit": "方位與地圖",

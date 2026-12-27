@@ -173,4 +173,10 @@
     },
     remove: function () { this.el.removeObject3D('stars'); }
   });
+
+  // 慢慢旋轉（傳送門的旋渦）。用場景的 tick，戴上頭盔也會轉
+  AFRAME.registerComponent('spin', {
+    schema: { speed: { default: 0.8 } },
+    tick: function (t, dt) { this.el.object3D.rotation.z += this.data.speed * (dt || 16) / 1000; }
+  });
 })();

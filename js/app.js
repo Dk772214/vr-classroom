@@ -94,43 +94,102 @@
     return side;
   }
 
-  // ---------- 首頁 ----------
+  // ---------- 首頁：傳送門大廳 ----------
+  // 分成「學習區」和「闖關區」，每道傳送門通往一個任務；任務多了就分組翻頁
+  var ZONES = {
+    learn: { label: '學習區', color: '#3fd0c9', dark: '#0f4f4c', note: '慢慢學，答錯沒關係，會直接給提示' },
+    challenge: { label: '闖關區', color: '#ff9a3c', dark: '#6a3510', note: '解謎闖關，看你多快破關' }
+  };
+  var THEME_PREVIEW = { space: 'images/tex/window-space.jpg', lab: 'images/tex/lab-wall.jpg', nature: 'images/tex/grass.jpg' };
+  function portalImage(m) {
+    if (m.portal) return m.portal;
+    for (var i = 0; i < m.stages.length; i++) if (m.stages[i].pano) return m.stages[i].pano;
+    return THEME_PREVIEW[m.theme] || THEME_PREVIEW.space;
+  }
+  var PER_PAGE = 5, PORTAL_GAP = 26, PORTAL_R = 2.6;   // 最多 5 道門，左右各約 52 度內，不用轉身
+
   function showHome(page) {
     page = page || 0;
-    clear(); applyTheme('space'); World.setPano('', 'space'); World.resetMission(); World.setStage('#3d7bff', CFG.title || 'VR 解謎教室');
-    panel(ui, '0 2.1 -2.2', { text: CFG.title || 'VR 解謎教室', width: 2.4, height: 0.3, fontSize: 80, bold: true, bg: '#0d1530' });
-    var errCount = state.problems.filter(function (p) { return p.level === 'error'; }).length;
-    var sub = '選一個任務開始';
-    if (errCount) sub += '（有 ' + errCount + ' 個關卡資料要修正，請在電腦開啟檢查頁）';
-    panel(ui, '0 1.86 -2.2', { text: sub, width: 2.4, height: 0.14, fontSize: 34, bg: '#0d1530', opacity: 0.6 });
+    clear(); applyTheme('space'); World.resetMission(); World.setStage('#6fd3ff', CFG.title || 'VR 解謎教室');
+    World.hub(); World.setMap('傳送門大廳');
+    var inZone = function (z) { return state.missions.filter(function (m) { return m.mode === z; }); };
+    if (!state.zone) {
+      try { state.zone = localStorage.getItem('vr-zone') || ''; } catch (e) { state.zone = ''; }
+      if (!ZONES[state.zone]) state.zone = inZone('learn').length ? 'learn' : 'challenge';
+    }
+    var zone = ZONES[state.zone], list = inZone(state.zone);
 
-    var per = 6, list = state.missions.slice(page * per, page * per + per);
-    if (!state.missions.length) {
-      panel(ui, '0 1.35 -2.2', { text: '還沒有可以玩的任務。\n請在電腦打開本頁網址加上 ?check=1，看看資料哪裡要修正。', width: 2.2, height: 0.6, fontSize: 40 });
-    }
-    list.forEach(function (m, i) {
-      var col = i % 2, row = Math.floor(i / 2);
-      var meta = [m.subject, m.grade, m.unit].filter(Boolean).join('・');
-      button(ui, (col ? 0.6 : -0.6) + ' ' + (1.58 - row * 0.36) + ' -2.1',
-        m.title + (meta ? '\n' + meta : ''),
-        { width: 1.12, height: 0.3, bg: COLORS.card, fontSize: 38, bold: false },
-        function () { startMission(m); });
+    panel(ui, '0 2.42 -2.5', { text: CFG.title || 'VR 解謎教室', width: 2.2, height: 0.24, fontSize: 72, bold: true, bg: '#0d1530' });
+    ['learn', 'challenge'].forEach(function (z, i) {
+      var on = z === state.zone, n = inZone(z).length;
+      button(ui, (i ? 0.5 : -0.5) + ' 2.16 -2.45', ZONES[z].label + '（' + n + '）',
+        { width: 0.9, height: 0.17, fontSize: 40, bg: on ? ZONES[z].dark : COLORS.dim, border: on ? ZONES[z].color : '' },
+        function () {
+          state.zone = z;
+          try { localStorage.setItem('vr-zone', z); } catch (e) { /* 存不了也沒關係 */ }
+          showHome(0);
+        });
     });
-    var pages = Math.ceil(state.missions.length / per);
-    if (pages > 1) {
-      if (page > 0) button(ui, '-0.6 0.5 -2.1', '上一頁', { width: 0.4 }, function () { showHome(page - 1); });
-      panel(ui, '0 0.5 -2.1', { text: (page + 1) + ' / ' + pages, width: 0.4, height: 0.14, fontSize: 32, opacity: 0.4 });
-      if (page < pages - 1) button(ui, '0.6 0.5 -2.1', '下一頁', { width: 0.4 }, function () { showHome(page + 1); });
+    var errCount = state.problems.filter(function (p) { return p.level === 'error'; }).length;
+    var sub = zone.note + '。選一道門，按門下的名字走進去';
+    var pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+    if (page >= pages) page = pages - 1;
+    if (pages > 1) sub += '（第 ' + (page + 1) + ' / ' + pages + ' 組）';
+    if (errCount) sub = '有 ' + errCount + ' 個關卡資料要修正，請在電腦開啟檢查頁';
+    panel(ui, '0 1.98 -2.4', { text: sub, width: 2.2, height: 0.12, fontSize: 30, bg: '#0d1530', opacity: 0.6 });
+
+    var shown = list.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE);
+    if (!state.missions.length) {
+      panel(ui, '0 1.3 -2.3', { text: '還沒有可以玩的任務。\n請在電腦打開本頁網址加上 ?check=1，看看資料哪裡要修正。', width: 2.2, height: 0.5, fontSize: 38 });
+    } else if (!shown.length) {
+      panel(ui, '0 1.3 -2.3', { text: zone.label + '還沒有任務，按上面切換到另一區看看。', width: 2.0, height: 0.3, fontSize: 38 });
     }
-    var extra = [];
+    var portals = [];
+    shown.forEach(function (m, i) {
+      var deg = (i - (shown.length - 1) / 2) * PORTAL_GAP, a = deg * Math.PI / 180;
+      var g = el(ui, { position: (Math.sin(a) * PORTAL_R).toFixed(3) + ' 0 ' + (-Math.cos(a) * PORTAL_R).toFixed(3), rotation: '0 ' + (-deg) + ' 0' });
+      var gate = el(g, { position: '0 1.25 0' });
+      el(gate, { geometry: 'primitive: ring; radiusInner: 0.5; radiusOuter: 0.62; segmentsTheta: 48', position: '0 0 -0.02', material: 'shader: flat; transparent: true; opacity: 0.55; color: ' + zone.color });
+      el(gate, { geometry: 'primitive: circle; radius: 0.5; segments: 40', material: 'shader: flat; src: url(' + portalImage(m) + ')' });
+      var swirl = el(gate, { geometry: 'primitive: circle; radius: 0.5; segments: 40', position: '0 0 0.01', spin: { speed: 0.6 },
+        material: 'shader: flat; transparent: true; opacity: 0.55; depthWrite: false; src: url(images/tex/portal-swirl.png); color: ' + zone.color });
+      el(gate, { geometry: 'primitive: torus; radius: 0.53; radiusTubular: 0.045; segmentsTubular: 48; segmentsRadial: 8', position: '0 0 0.02', material: 'color: #c9d1dc; metalness: 0.5; roughness: 0.4; src: url(images/tex/metal.jpg)' });
+      el(g, { geometry: 'primitive: cylinder; radius: 0.62; height: 0.06; segmentsRadial: 32', position: '0 0.03 0', material: 'color: #3a4252; metalness: 0.4; roughness: 0.5; src: url(images/tex/metal.jpg)' });
+      var meta = [m.subject, m.grade].filter(Boolean).join('・');
+      var label = button(g, '0 0.47 0.05', m.title + '\n' + (meta ? meta + '・' : '') + m.stages.length + ' 關',
+        { width: 0.98, height: 0.26, fontSize: 34, bold: false, bg: zone.dark, border: zone.color },
+        function () { enterPortal(m, gate, swirl, portals); });
+      portals.push(label);
+    });
+
+    // 下方一排：翻頁、畫面置中、組別
+    var row = [];
+    if (pages > 1) row.push({ label: page > 0 ? '上一組' : '', on: page > 0 ? function () { showHome(page - 1); } : null });
+    row.push({ label: '畫面置中', on: recenter });
     if (CFG.reportUrl) {
-      extra.push({ label: '組別：' + (state.group ? '第 ' + state.group + ' 組' : '未設定'), bg: '#7a5a12', onPress: function () {
+      row.push({ label: '組別：' + (state.group ? '第 ' + state.group + ' 組' : '未設定'), bg: '#7a5a12', on: function () {
         state.group = state.group >= (CFG.groups || 8) ? 0 : (state.group || 0) + 1;
         try { localStorage.setItem('vr-group', String(state.group)); } catch (e) { /* 存不了也沒關係 */ }
         showHome(page);
       } });
     }
-    sideButtons(extra);
+    if (pages > 1) row.push({ label: page < pages - 1 ? '下一組' : '', on: page < pages - 1 ? function () { showHome(page + 1); } : null });
+    row.forEach(function (b, i) {
+      var x = ((i - (row.length - 1) / 2) * 0.56).toFixed(2) + ' 0.22 -2.1';
+      if (b.on) button(ui, x, b.label, { width: 0.5, height: 0.15, bg: b.bg || COLORS.dim, fontSize: 32 }, b.on);
+    });
+  }
+
+  // 走進傳送門：門變亮、旋渦轉快，再淡出淡入到任務（不移動身體，比較不會暈）
+  function enterPortal(m, gate, swirl, portals) {
+    portals.forEach(function (p) { disable(p); });
+    beep('good');
+    swirl.setAttribute('spin', 'speed', 5);
+    swirl.setAttribute('material', 'opacity', 0.9);
+    var tw = scene.systems.tween;
+    tw.add(450, function (e) { var s = 1 + 0.15 * e; gate.object3D.scale.set(s, s, s); }, function () {
+      World.travel(false, function () { startMission(m); }, null);
+    });
   }
 
   // ---------- 任務 ----------
@@ -140,9 +199,10 @@
     clear(); applyTheme(m.theme); World.setPano(m.stages[0].pano, m.theme); World.resetMission(); World.setStage(m.stages[0].light, m.title);
     report('開始');
     panel(ui, '0 2.1 -2.2', { text: m.title, width: 2.4, height: 0.26, fontSize: 64, bold: true, bg: '#0d1530' });
-    panel(ui, '0 1.52 -2.2', { text: m.intro || '準備好了就開始吧！', width: 2.4, height: 0.82, fontSize: 42, align: 'left', valign: 'middle' });
+    panel(ui, '0 1.9 -2.2', { text: ZONES[m.mode].label + '・' + ZONES[m.mode].note, width: 1.6, height: 0.11, fontSize: 30, bg: ZONES[m.mode].dark, border: ZONES[m.mode].color });
+    panel(ui, '0 1.45 -2.2', { text: m.intro || '準備好了就開始吧！', width: 2.4, height: 0.7, fontSize: 42, align: 'left', valign: 'middle' });
     button(ui, '0 0.88 -2.0', '開始任務', { width: 0.7, height: 0.2, bg: COLORS.good, fontSize: 48 }, function () { goStage(0, true); });
-    sideButtons([{ label: '回首頁', onPress: function () { showHome(); } }]);
+    sideButtons([{ label: '回大廳', onPress: function () { showHome(); } }]);
   }
 
   function mapTitle() { return (run && run.mission.theme === 'space' ? '修復進度' : '任務進度') + '\n'; }
@@ -170,7 +230,7 @@
   }
 
   function showStage() {
-    var m = run.mission, s = m.stages[run.index];
+    var m = run.mission, s = m.stages[run.index], learn = m.mode === 'learn';
     run.stageWrong = 0; run.stageHints = 0; run.stageStart = performance.now();
     clear();
     panel(ui, '0 2.42 -2.2', { text: progressText(m, run.index, '　'), width: 2.4, height: 0.12, fontSize: 28, bg: '#0d1530', opacity: 0.8 });
@@ -194,7 +254,7 @@
       });
     }
 
-    var feedback = panel(ui, '0 1.34 -2.2', { text: '', width: 2.4, height: 0.17, fontSize: 32, opacity: 0 });
+    var feedback = panel(ui, '0 1.32 -2.2', { text: '', width: 2.4, height: learn ? 0.24 : 0.17, fontSize: 32, opacity: 0 });
     var area = el(ui, { position: '0 0 -2.0' });
 
     var ctx = {
@@ -202,7 +262,17 @@
       say: function (text, color) {
         feedback.setAttribute('ui-panel', { text: text, bg: color || COLORS.dim, opacity: text ? 0.9 : 0 });
       },
-      wrong: function (text) { run.wrong++; run.stageWrong++; beep('bad'); World.alarm(); ctx.say(text || s.failMessage || '還不對喔，再想想看。', COLORS.bad); },
+      wrong: function (text) {
+        run.wrong++; run.stageWrong++;
+        var msg = text || s.failMessage || '還不對喔，再想想看。';
+        if (learn) {   // 學習模式：不響警報，直接附上提示
+          beep('click');
+          if (s.hint) { msg += '\n提示：' + s.hint; if (run.stageWrong === 1) { run.hints++; run.stageHints++; } }
+          ctx.say(msg, '#2f5d8a');
+          return;
+        }
+        beep('bad'); World.alarm(); ctx.say(msg, COLORS.bad);
+      },
       solved: function () { solved(s, ctx); }
     };
 
@@ -232,7 +302,7 @@
       var text = (s.type === 'story' ? '' : '✔ 答對了！') + (s.success ? '\n' + s.success : '');
       if (clueWhere) text += '\n一塊密碼碎片出現在你的' + clueWhere + '，轉頭找找看！';
       panel(ui, '0 1.0 -2.0', { text: text.trim(), width: 2.2, height: 0.46, fontSize: 40, bg: COLORS.good });
-      button(ui, '0 0.62 -1.95', last ? '完成任務' : '前往下一艙', { width: 0.66, height: 0.18, bg: COLORS.btn, fontSize: 44 }, next);
+      button(ui, '0 0.62 -1.95', last ? '完成任務' : (m.theme === 'space' ? '前往下一艙' : '下一關'), { width: 0.66, height: 0.18, bg: COLORS.btn, fontSize: 44 }, next);
     }, 700);
   }
 
@@ -243,13 +313,13 @@
     panel(ui, '0 2.1 -2.2', { text: '任務完成！', width: 2.4, height: 0.28, fontSize: 72, bold: true, bg: COLORS.good });
     panel(ui, '0 1.55 -2.2', { text: m.ending || '你完成了「' + m.title + '」！', width: 2.4, height: 0.72, fontSize: 42, align: 'left' });
     panel(ui, '0 1.07 -2.15', {
-      text: '用時 ' + fmtTime(performance.now() - run.start) + '　看提示 ' + run.hints + ' 次　答錯 ' + run.wrong + ' 次',
+      text: m.mode === 'learn' ? '學習完成，答錯的地方都是學到新東西的機會。' : '用時 ' + fmtTime(performance.now() - run.start) + '　看提示 ' + run.hints + ' 次　答錯 ' + run.wrong + ' 次',
       width: 2.2, height: 0.14, fontSize: 34, bg: COLORS.dim
     });
     report('完成', { seconds: Math.round((performance.now() - run.start) / 1000) });
     if (m.reflect && m.reflect.length) showReflect(m);
     button(ui, '-0.4 0.78 -2.0', '再玩一次', { width: 0.6, height: 0.18 }, function () { startMission(m); });
-    button(ui, '0.4 0.78 -2.0', '回首頁', { width: 0.6, height: 0.18, bg: COLORS.dim }, function () { showHome(); });
+    button(ui, '0.4 0.78 -2.0', '回大廳', { width: 0.6, height: 0.18, bg: COLORS.dim }, function () { showHome(); });
     sideButtons();
   }
 

@@ -204,6 +204,18 @@
       mk(cor, { geometry: 'primitive: plane; width: 1.5; height: 6', rotation: '-90 0 0', position: '0 0.02 -6.1', material: withNormal(tex('station-floor', '1.5 6', { roughness: 0.6, metalness: 0.2 }), 'station-floor-n') });
       mk(cor, { geometry: 'primitive: circle; radius: 1.4; segments: 32', position: '0 1.2 -9.1', material: tex('metal', '2 2', { color: '#9aa1ab', metalness: 0.4 }) });
 
+      // 傳送門大廳的平台（首頁用）
+      var hub = this.hubEnv = mk(env, { visible: false });
+      mk(hub, { geometry: 'primitive: circle; radius: 4; segments: 48', rotation: '-90 0 0', material: withNormal(tex('station-floor', '4 4', { roughness: 0.6, metalness: 0.2, color: '#b8c0cc' }), 'station-floor-n') });
+      mk(hub, { geometry: 'primitive: torus; radius: 4; radiusTubular: 0.04; segmentsTubular: 64; segmentsRadial: 6', rotation: '90 0 0', position: '0 0.02 0', material: 'shader: flat; color: #6fd3ff' });
+      mk(hub, { geometry: 'primitive: ring; radiusInner: 0.55; radiusOuter: 0.62; segmentsTheta: 48', rotation: '-90 0 0', position: '0 0.012 0', material: 'shader: flat; color: #6fd3ff' });
+      for (var h = 0; h < 8; h++) {   // 平台邊緣的燈柱
+        var ha = (h / 8) * Math.PI * 2 + Math.PI / 8;
+        var hx = (Math.sin(ha) * 3.8).toFixed(2), hz = (Math.cos(ha) * 3.8).toFixed(2);
+        mk(hub, { geometry: 'primitive: cylinder; radius: 0.05; height: 1.1; segmentsRadial: 8', position: hx + ' 0.55 ' + hz, material: METAL });
+        mk(hub, { geometry: 'primitive: sphere; radius: 0.08; segmentsWidth: 10; segmentsHeight: 8', position: hx + ' 1.15 ' + hz, material: 'shader: flat; color: #bfefff' });
+      }
+
       // 淡出淡入用的黑幕，貼在眼前
       this.fade = mk(document.getElementById('camera'), {
         geometry: 'primitive: plane; width: 2; height: 2', position: '0 0 -0.12',
@@ -221,6 +233,7 @@
 
     theme: function (name) {
       var t = THEME[name] || THEME.space;
+      this.hubEnv.setAttribute('visible', false);
       this.themeName = THEME[name] ? name : 'space';
       if (t.wall) { this.wall.setAttribute('material', t.wall()); this.ceiling.setAttribute('material', t.ceiling()); }
       this.floor.setAttribute('material', t.floor());
@@ -335,6 +348,7 @@
     // 360 照片：有照片就把艙房藏起來，換成照片
     setPano: function (src, themeName) {
       var pano = document.getElementById('pano'), on = !!src;
+      this.hubEnv.setAttribute('visible', false);
       if (on && this.panoSrc !== src) pano.setAttribute('src', src);
       this.panoSrc = src || '';
       pano.setAttribute('visible', on);
@@ -342,6 +356,13 @@
       document.getElementById('stars').setAttribute('visible', !on && (themeName || 'space') === 'space');
       if (themeName) this.themeName = THEME[themeName] ? themeName : 'space';
       this.showRoom(!on);
+    },
+
+    // 首頁的傳送門大廳：藏起艙房，只留平台和星空
+    hub: function () {
+      this.setPano('', 'space');
+      this.showRoom(false);
+      this.hubEnv.setAttribute('visible', true);
     },
 
     setMap: function (text) { if (this.wrist) this.wrist.setAttribute('ui-panel', 'text', text); }
