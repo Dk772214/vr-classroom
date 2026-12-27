@@ -13,7 +13,9 @@
   var THEMES = {
     space: { sky: '#03040c', floor: '#141a2e', ring: '#3d7bff', stars: true },
     lab: { sky: '#1d2b3a', floor: '#2f3d4d', ring: '#3fd0c9', stars: false },
-    nature: { sky: '#6fa8dc', floor: '#3f6b3a', ring: '#f2d16b', stars: false }
+    nature: { sky: '#86c0ea', floor: '#3f6b3a', ring: '#f2d16b', stars: false },
+    outer: { sky: '#010208', floor: '#000000', ring: '#6fd3ff', stars: true },
+    meadow: { sky: '#a8d8f0', floor: '#3f6b3a', ring: '#f2d16b', stars: false }
   };
 
   var scene, ui, World = window.VRWorld, state = { missions: [], problems: [], source: '' };
@@ -100,7 +102,7 @@
     learn: { label: '學習區', color: '#3fd0c9', dark: '#0f4f4c', note: '慢慢學，答錯沒關係，會直接給提示' },
     challenge: { label: '闖關區', color: '#ff9a3c', dark: '#6a3510', note: '解謎闖關，看你多快破關' }
   };
-  var THEME_PREVIEW = { space: 'images/tex/window-space.jpg', lab: 'images/tex/lab-wall.jpg', nature: 'images/tex/grass.jpg' };
+  var THEME_PREVIEW = { space: 'images/tex/window-space.jpg', lab: 'images/tex/lab-wall.jpg', nature: 'images/tex/grass.jpg', outer: 'images/tex/window-space.jpg', meadow: 'images/tex/grass.jpg' };
   function portalImage(m) {
     if (m.portal) return m.portal;
     for (var i = 0; i < m.stages.length; i++) if (m.stages[i].pano) return m.stages[i].pano;
@@ -239,10 +241,14 @@
       text: '第 ' + (run.index + 1) + ' / ' + m.stages.length + ' 關　' + s.title,
       width: 2.4, height: 0.18, fontSize: 40, bold: true, bg: COLORS.accent, color: '#1a1300'
     });
+    // 有 3D 模型的觀察、故事、找位置題：模型放正中間，文字往上縮
+    var mdef = s.model && window.VRModels && window.VRModels[s.model];
+    var centerModel = !!mdef && (s.type === 'explore' || s.type === 'story' || s.type === 'spot');
     var body = [s.story, s.prompt].filter(Boolean).join('\n\n');
-    panel(ui, '0 1.78 -2.2', { text: body, width: 2.4, height: 0.64, fontSize: 40, align: 'left' });
+    if (centerModel) panel(ui, '0 1.9 -2.2', { text: body, width: 2.4, height: 0.38, fontSize: 36, align: 'left' });
+    else panel(ui, '0 1.78 -2.2', { text: body, width: 2.4, height: 0.64, fontSize: 40, align: 'left' });
 
-    if (s.image && s.type !== 'spot') {
+    if (s.image && s.type !== 'spot' && !mdef) {
       var img = el(ui, {
         position: '-1.65 1.5 -1.8', rotation: '0 32 0',
         geometry: 'primitive: plane; width: 1.1; height: 0.8',
@@ -254,8 +260,9 @@
       });
     }
 
-    var feedback = panel(ui, '0 1.32 -2.2', { text: '', width: 2.4, height: learn ? 0.24 : 0.17, fontSize: 32, opacity: 0 });
-    var area = el(ui, { position: '0 0 -2.0' });
+    var feedback = centerModel ? panel(ui, '0 1.55 -2.2', { text: '', width: 2.4, height: 0.2, fontSize: 32, opacity: 0 })
+      : panel(ui, '0 1.32 -2.2', { text: '', width: 2.4, height: learn ? 0.24 : 0.17, fontSize: 32, opacity: 0 });
+    var area = el(ui, { position: centerModel ? '0 -0.4 -1.6' : '0 0 -2.0' });
 
     var ctx = {
       area: area,
@@ -273,8 +280,22 @@
         }
         beep('bad'); World.alarm(); ctx.say(msg, COLORS.bad);
       },
-      solved: function () { solved(s, ctx); }
+      solved: function () { solved(s, ctx); },
+      centerModel: centerModel
     };
+    if (mdef) {
+      var place = (centerModel || mdef.scene) ? mdef.center : mdef.side, sc = place.scale;
+      var mroot = el(ui, { position: place.pos, scale: sc + ' ' + sc + ' ' + sc, rotation: place.rot || '0 0 0' });
+      var side = centerModel && s.model === 'moon' ? el(ui, { position: '-1.55 1.4 -1.5', rotation: '0 42 0' }) : null;
+      ctx.model = mdef.build(mroot, {
+        interactive: centerModel, reveal: s.type === 'explore' || s.type === 'story',
+        state: s.modelState, side: side, controls: area, button: button
+      });
+      ctx.modelDef = mdef;
+      if (s.type === 'story') {   // 故事頁：可以自由點點看
+        ctx.model.onPick = function (name) { ctx.model.set(name); ctx.say(mdef.say[name] || name, '#2f5d8a'); };
+      }
+    }
 
     var extra = [];
     if (s.hint) extra.push({ label: '看提示', bg: '#7a5a12', onPress: function () { run.hints++; run.stageHints++; ctx.say('提示：' + s.hint, '#7a5a12'); } });
@@ -293,6 +314,7 @@
     beep('good'); World.celebrate();
     report('過關', { stage: i + 1, stageTitle: s.title, stageWrong: run.stageWrong, stageHints: run.stageHints, stageSeconds: Math.round((performance.now() - run.stageStart) / 1000) });
     World.setMap(mapTitle() + progressText(m, i + 1, '\n'));
+    if (ctx.model) ctx.model.onPick = null;
     ctx.area.querySelectorAll('.clickable').forEach(function (b) { if (b.components['ui-button']) disable(b); else b.classList.remove('clickable'); });
     // 停一下讓學生看到綠色，再換成答對畫面
     setTimeout(function () {
@@ -301,8 +323,10 @@
       ctx.say('');
       var text = (s.type === 'story' ? '' : '✔ 答對了！') + (s.success ? '\n' + s.success : '');
       if (clueWhere) text += '\n一塊密碼碎片出現在你的' + clueWhere + '，轉頭找找看！';
-      panel(ui, '0 1.0 -2.0', { text: text.trim(), width: 2.2, height: 0.46, fontSize: 40, bg: COLORS.good });
-      button(ui, '0 0.62 -1.95', last ? '完成任務' : (m.theme === 'space' ? '前往下一艙' : '下一關'), { width: 0.66, height: 0.18, bg: COLORS.btn, fontSize: 44 }, next);
+      if (ctx.centerModel) {
+        panel(ui, '0 1.55 -2.2', { text: text.trim(), width: 2.4, height: 0.3, fontSize: 34, bg: COLORS.good });
+      } else panel(ui, '0 1.0 -2.0', { text: text.trim(), width: 2.2, height: 0.46, fontSize: 40, bg: COLORS.good });
+      button(ui, ctx.centerModel ? '0 0.4 -1.6' : '0 0.62 -1.95', last ? '完成任務' : (m.theme === 'space' ? '前往下一艙' : '下一關'), { width: 0.66, height: 0.18, bg: COLORS.btn, fontSize: 44 }, next);
     }, 700);
   }
 
@@ -505,7 +529,31 @@
     },
 
     // 找位置：在圖上點出答案的位置
+    // 觀察：點模型的每個部分（或切換狀態），全部看過就過關
+    explore: function (s, ctx) {
+      var M = ctx.model, def = ctx.modelDef, seen = {}, done = false;
+      if (!M) { ctx.say('這一關的模型沒有載入，請按「離開任務」。', COLORS.bad); return; }
+      ctx.say('要看的有：' + s.targets.join('、'));
+      M.onPick = function (name) {
+        if (done) return;
+        M.set(name); seen[name] = true;
+        var left = s.targets.filter(function (n) { return !seen[n]; });
+        ctx.say((def.say[name] || name) + (left.length ? '\n還沒看：' + left.join('、') : '\n全部看完了！'), '#2f5d8a');
+        if (!left.length) { done = true; setTimeout(function () { if (ctx.area.parentNode) ctx.solved(); }, 2500); }
+      };
+    },
+
     spot: function (s, ctx) {
+      if (ctx.model) {   // 用模型的找位置：點對的位置、部位或時間
+        var M = ctx.model, ok = false;
+        M.onPick = function (name) {
+          if (ok) return;
+          if (name === s.targetState) { ok = true; M.reveal(true); M.set(name); ctx.solved(); return; }
+          if (s.model !== 'insect') M.set(name);
+          ctx.wrong();
+        };
+        return;
+      }
       var w = 1.5, h = 0.8, done = false;
       var img = el(ctx.area, {
         position: '0 0.95 0', class: 'clickable',

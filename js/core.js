@@ -17,17 +17,49 @@
     '接電路': 'wire', '動手接電路': 'wire', '電路': 'wire', 'wire': 'wire', 'circuit': 'wire',
     '配對': 'match', '連連看': 'match', 'match': 'match',
     '填空': 'fill', '克漏字': 'fill', 'fill': 'fill',
-    '找位置': 'spot', '圖上找位置': 'spot', '找地點': 'spot', 'spot': 'spot'
+    '找位置': 'spot', '圖上找位置': 'spot', '找地點': 'spot', 'spot': 'spot',
+    '觀察': 'explore', '探索': 'explore', '動手看': 'explore', 'explore': 'explore'
   };
-  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼', wire: '接電路', match: '配對', fill: '填空', spot: '找位置' };
+  var TYPE_LABEL = { story: '故事', choice: '選擇', order: '排序', classify: '分類', switches: '開關', code: '密碼', wire: '接電路', match: '配對', fill: '填空', spot: '找位置', explore: '觀察' };
 
   // 學習：答錯不扣分、直接給提示；闖關：原本的解謎流程（預設）
   var MODE_MAP = { '學習': 'learn', '學習區': 'learn', '教學': 'learn', learn: 'learn', '闖關': 'challenge', '闖關區': 'challenge', '解謎': 'challenge', challenge: 'challenge' };
   var THEME_MAP = {
     '太空': 'space', '太空站': 'space', 'space': 'space',
     '實驗室': 'lab', 'lab': 'lab',
-    '自然': 'nature', '森林': 'nature', '戶外': 'nature', 'nature': 'nature'
+    '自然': 'nature', '森林': 'nature', '戶外': 'nature', '操場': 'nature', 'nature': 'nature',
+    '外太空': 'outer', '宇宙': 'outer', '太空中': 'outer', 'outer': 'outer',
+    '草叢': 'meadow', '草地': 'meadow', '昆蟲世界': 'meadow', 'meadow': 'meadow'
   };
+
+  // ---- 3D 模型：寫在「模型」欄。每個模型有幾種「狀態」可以切換或點選 ----
+  var MODELS = {
+    moon: { label: '月相', names: ['月相', '月亮', '月球', 'moon'],
+      states: ['新月', '眉月', '上弦月', '盈凸月', '滿月', '虧凸月', '下弦月', '殘月'] },
+    insect: { label: '昆蟲', names: ['昆蟲', '蜜蜂', '昆蟲構造', 'insect', 'bee'],
+      states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'] },
+    sun: { label: '太陽位置', names: ['太陽位置', '太陽', '影子', '竿影', 'sun'],
+      states: ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'] }
+  };
+  var MODEL_KEY = {};
+  Object.keys(MODELS).forEach(function (k) { MODELS[k].names.forEach(function (n) { MODEL_KEY[n] = k; }); });
+  // 把老師寫的狀態對到模型的名稱：「上弦」→「上弦月」、「9點」→「上午9點」、「中午」→「中午12點」
+  function resolveState(model, text) {
+    var m = MODELS[model], t = String(text || '').replace(/\s/g, '').replace(/時$/, '點').replace(/：/g, '');
+    if (!m || !t) return '';
+    if (m.states.indexOf(t) >= 0) return t;
+    if (model === 'sun') {
+      var h = parseInt(t.replace(/[^0-9]/g, ''), 10);
+      if (/中午|正午/.test(t)) h = 12;
+      if (!isNaN(h)) {
+        if (h > 12) h -= 12;
+        var hit = m.states.filter(function (st) { return parseInt(st.replace(/[^0-9]/g, ''), 10) === h; });
+        if (hit.length === 1) return hit[0];
+      }
+    }
+    var c = m.states.filter(function (st) { return st.indexOf(t) >= 0 || t.indexOf(st) >= 0; });
+    return c.length === 1 ? c[0] : '';
+  }
 
   // ---- 試算表欄位名稱（第一列） ----
   var HEADER_MAP = {
@@ -37,7 +69,8 @@
     '題目': 'prompt', '選項': 'options', '答案': 'answer', '提示': 'hint',
     '答對說明': 'success', '答錯提示': 'failMessage', '圖片': 'image',
     '艙名': 'module', '線索': 'clue', '線索位置': 'cluePos', '燈光顏色': 'light',
-    '360照片': 'pano', '360 照片': 'pano', '360度照片': 'pano', '360 度照片': 'pano', '反思題': 'reflect', '傳送門圖片': 'portal', '模式': 'mode', '類型': 'mode'
+    '360照片': 'pano', '360 照片': 'pano', '360度照片': 'pano', '360 度照片': 'pano', '反思題': 'reflect', '傳送門圖片': 'portal', '模式': 'mode', '類型': 'mode',
+    '模型': 'model', '3D模型': 'model', '3D 模型': 'model', '模型狀態': 'modelState'
   };
 
   var CLUE_POS = {
@@ -113,7 +146,8 @@
         order: o.order, type: o.type, title: o.title, story: o.story, prompt: o.prompt,
         options: o.options, answer: o.answer, hint: o.hint, success: o.success,
         failMessage: o.failMessage, image: o.image,
-        module: o.module, clue: o.clue, cluePos: o.cluePos, light: o.light, pano: o.pano
+        module: o.module, clue: o.clue, cluePos: o.cluePos, light: o.light, pano: o.pano,
+        model: o.model, modelState: o.modelState
       });
     }
     missions.forEach(function (m) {
@@ -142,7 +176,7 @@
     var typeKey = str(raw.type);
     var type = TYPE_MAP[typeKey] || TYPE_MAP[typeKey.toLowerCase()];
     if (!type) {
-      errors.push(where + '：題型「' + typeKey + '」看不懂，請填 故事、選擇、排序、分類、開關 或 密碼。');
+      errors.push(where + '：題型「' + typeKey + '」看不懂，請填 故事、選擇、排序、分類、開關、密碼、接電路、配對、填空、找位置 或 觀察。');
       return { stage: null, errors: errors, warnings: warnings };
     }
     var s = {
@@ -158,8 +192,18 @@
       cluePos: CLUE_POS[str(raw.cluePos)] || CLUE_POS[str(raw.cluePos).toLowerCase()] || '',
       module: str(raw.module) || (/[：:]/.test(str(raw.title)) ? str(raw.title).split(/[：:]/)[0].trim() : ''),
       light: '',
-      pano: str(raw.pano)
+      pano: str(raw.pano),
+      model: '', modelState: ''
     };
+    var mk = str(raw.model);
+    if (mk) {
+      s.model = MODEL_KEY[mk] || MODEL_KEY[mk.toLowerCase()] || '';
+      if (!s.model) errors.push(where + '：模型「' + mk + '」看不懂，目前有：' + Object.keys(MODELS).map(function (k) { return MODELS[k].label; }).join('、') + '。');
+    }
+    if (s.model && str(raw.modelState)) {
+      s.modelState = resolveState(s.model, raw.modelState);
+      if (!s.modelState) warnings.push(where + '：模型狀態「' + str(raw.modelState) + '」看不懂，可以填 ' + MODELS[s.model].states.join('、') + '。');
+    }
     var lt = str(raw.light);
     if (lt) {
       if (/^#[0-9a-f]{6}$/i.test(lt)) s.light = lt;
@@ -255,6 +299,17 @@
       var words = opts.length ? opts.map(String) : answers.slice();
       answers.forEach(function (a) { if (words.indexOf(a) < 0) errors.push(where + '：答案「' + a + '」不在選項裡。'); });
       s.answers = answers; s.words = words;
+    } else if (type === 'explore') {
+      if (!s.model) errors.push(where + '：觀察題要在「模型」欄填一個 3D 模型，例如 月相、昆蟲、太陽位置。');
+      else {
+        var want = splitList(raw.answer).map(function (a) { return resolveState(s.model, a); });
+        splitList(raw.answer).forEach(function (a, i) { if (!want[i]) warnings.push(where + '：要看的「' + a + '」看不懂，可以填 ' + MODELS[s.model].states.join('、') + '。'); });
+        want = want.filter(Boolean);
+        s.targets = want.length ? want : MODELS[s.model].states.slice();
+      }
+    } else if (type === 'spot' && s.model) {
+      s.targetState = resolveState(s.model, raw.answer);
+      if (!s.targetState) errors.push(where + '：用模型的找位置題，答案要填 ' + MODELS[s.model].states.join('、') + ' 其中一個。');
     } else if (type === 'spot') {
       var nums = str(raw.answer).split(/[,，、\s]+/).filter(Boolean).map(Number);
       if (!s.image) errors.push(where + '：找位置題要在「圖片」欄放一張圖。');
@@ -377,7 +432,7 @@
   }
 
   var api = {
-    TYPE_LABEL: TYPE_LABEL, BLANK: BLANK, parseCSV: parseCSV, rowsToData: rowsToData, normalizeStage: normalizeStage,
+    TYPE_LABEL: TYPE_LABEL, BLANK: BLANK, MODELS: MODELS, resolveState: resolveState, parseCSV: parseCSV, rowsToData: rowsToData, normalizeStage: normalizeStage,
     normalizeData: normalizeData, parseSource: parseSource, check: check, shuffled: shuffled
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
