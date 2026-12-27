@@ -6,6 +6,8 @@
   'use strict';
   var Core = window.VRCore;
   var CFG = window.VR_CONFIG || {};
+  // 版本號：每次更新都改，首頁和檢查頁會顯示，看得出頭盔有沒有載到最新版
+  var BUILD = '第 19 版（12/27）';
   var COLORS = {
     btn: '#2d5fd1', hover: '#4f8cff', card: '#26325a', good: '#1f9d63', bad: '#c0392b',
     picked: '#8e5bd6', accent: '#e0a526', dim: '#3a4363'
@@ -217,6 +219,7 @@
     if (pages > 1) sub += '（第 ' + (page + 1) + ' / ' + pages + ' 組）';
     if (errCount) sub = '有 ' + errCount + ' 個關卡資料要修正，請在電腦開啟檢查頁';
     panel(ui, '0 1.98 -2.4', { text: sub, width: 2.2, height: 0.12, fontSize: 30, bg: '#0d1530', opacity: 0.6 });
+    panel(ui, '0 0.32 -2.0', { text: BUILD, width: 0.6, height: 0.07, fontSize: 26, bg: '#0d1530', color: '#9fb0d0', opacity: 0.5 });
 
     var shown = list.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE);
     if (!state.missions.length) {
@@ -236,7 +239,7 @@
       el(gate, { geometry: 'primitive: torus; radius: 0.53; radiusTubular: 0.045; segmentsTubular: 48; segmentsRadial: 8', position: '0 0 0.02', material: 'color: #c9d1dc; metalness: 0.5; roughness: 0.4; src: url(images/tex/metal.jpg)' });
       el(g, { geometry: 'primitive: cylinder; radius: 0.62; height: 0.06; segmentsRadial: 32', position: '0 0.03 0', material: 'color: #3a4252; metalness: 0.4; roughness: 0.5; src: url(images/tex/metal.jpg)' });
       var meta = [m.subject, m.grade].filter(Boolean).join('・');
-      var label = button(g, '0 0.47 0.05', m.title + '\n' + (meta ? meta + '・' : '') + m.stages.length + (m.mode === 'learn' ? ' 頁' : ' 關'),
+      var label = button(g, '0 0.47 0.05', m.title + '\n' + (meta ? meta + '・' : '') + (m.draw ? m.stages.filter(function (st) { return !st.pool; }).length + m.draw : m.stages.length) + (m.mode === 'learn' ? ' 頁' : ' 關'),
         { width: 0.98, height: 0.26, fontSize: 34, bold: false, bg: zone.dark, border: zone.color },
         function () { enterPortal(m, gate, swirl, portals); });
       portals.push(label);
@@ -926,7 +929,7 @@
     var box = document.getElementById('check');
     box.style.display = 'block';
     var esc = function (t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
-    var html = '<h1>關卡資料檢查</h1><p>資料來源：' + esc(state.source) + '</p>';
+    var html = '<h1>關卡資料檢查</h1><p>程式版本：' + esc(BUILD) + '　資料來源：' + esc(state.source) + '</p>';
     var errs = state.problems.filter(function (p) { return p.level === 'error'; });
     var warns = state.problems.filter(function (p) { return p.level === 'warn'; });
     html += errs.length ? '<h2 class="bad">要修正（' + errs.length + '）</h2><ul>' + errs.map(function (p) { return '<li>' + esc(p.text) + '</li>'; }).join('') + '</ul>'

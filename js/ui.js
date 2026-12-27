@@ -123,22 +123,28 @@
       hover: { default: '#4f8cff' },
       disabled: { default: false }
     },
+    // 光線指到時：只加白色外框、稍微放大，不改底色（底色變了代表「已開啟」，兩者不會搞混）
+    // 每隻手把各算一次，兩隻都離開才恢復，所以不會卡在指到的樣子
     init: function () {
       var el = this.el, self = this;
       el.classList.add('clickable');
       this.base = el.getAttribute('ui-panel').bg;
       this.lastPress = 0;
-      el.addEventListener('mouseenter', function () {
+      this.pointers = [];
+      function key(evt) { var d = evt && evt.detail; return (d && (d.cursorEl || d.el)) || 'mouse'; }
+      el.addEventListener('mouseenter', function (evt) {
         if (self.data.disabled) return;
-        self.base = el.getAttribute('ui-panel').bg;
-        el.setAttribute('ui-panel', 'bg', self.data.hover);
-        el.object3D.scale.set(1.04, 1.04, 1.04);
+        var k = key(evt);
+        if (self.pointers.indexOf(k) < 0) self.pointers.push(k);
+        self.showHover(true);
       });
-      el.addEventListener('mouseleave', function () {
-        if (self.data.disabled) return;
-        el.setAttribute('ui-panel', 'bg', self.base);
-        el.object3D.scale.set(1, 1, 1);
-      });
+      function leave(evt) {
+        var i = self.pointers.indexOf(key(evt));
+        if (i >= 0) self.pointers.splice(i, 1);
+        if (!self.pointers.length) self.showHover(false);
+      }
+      el.addEventListener('mouseleave', leave);
+      el.addEventListener('raycaster-intersected-cleared', leave);
       el.addEventListener('click', function () {
         var now = performance.now();
         if (self.data.disabled || now - self.lastPress < 250) return; // 兩隻手把同時按只算一次
@@ -146,13 +152,22 @@
         el.emit('press');
       });
     },
+    showHover: function (on) {
+      if (on === !!this.hovered) return;
+      this.hovered = on;
+      var el = this.el;
+      if (on) { this.baseBorder = el.getAttribute('ui-panel').border || ''; el.setAttribute('ui-panel', 'border', '#ffffff'); }
+      else el.setAttribute('ui-panel', 'border', this.baseBorder || '');
+      el.object3D.scale.set(on ? 1.05 : 1, on ? 1.05 : 1, on ? 1.05 : 1);
+    },
     update: function (old) {
       if (old && old.disabled !== this.data.disabled) {
-        this.el.object3D.scale.set(1, 1, 1);
+        this.pointers = []; this.showHover(false);
         if (this.data.disabled) this.el.classList.remove('clickable');
         else this.el.classList.add('clickable');
       }
-    }
+    },
+    remove: function () { this.pointers = []; }
   });
 
   // 太空場景的星星

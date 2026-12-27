@@ -19,6 +19,12 @@
     parent.appendChild(e);
     return e;
   }
+  // 讓一群形狀都可以被光線點到。A-Frame 的光線只檢查有 clickable 的那個實體「自己」的形狀，
+  // 不會往下找子實體，所以要把 clickable 加在每個有形狀的子實體上（事件會往上傳給這一群）
+  function hitAll(group, on) {
+    var list = group.querySelectorAll ? group.querySelectorAll('[geometry]') : [];
+    Array.prototype.forEach.call(list, function (e) { if (on) e.classList.add('clickable'); else e.classList.remove('clickable'); });
+  }
   function tween() { var s = document.querySelector('a-scene'); return s && s.systems && s.systems.tween; }
   function animate(ms, step, done) {
     var tw = tween();
@@ -439,7 +445,6 @@
         b.part = function (pn, labelPos) {
           var g = mk(b.body, {}); b.parts[pn] = g; b.labels[pn] = labelPos;
           if (o.interactive) {
-            g.setAttribute('class', 'clickable');
             g.addEventListener('click', function (ev) { if (ev && ev.stopPropagation) ev.stopPropagation(); if (inst.onPick) inst.onPick(pn, say[pn]); });
             g.addEventListener('mouseenter', function () { glow(b, pn, '#3a3000'); });
             g.addEventListener('mouseleave', function () { glow(b, pn, picked === pn ? '#5a4600' : '#000000'); });
@@ -548,10 +553,11 @@
           b.g.object3D.position.set(both ? (n === 'bee' ? -0.68 : 0.7) : 0, 0, both ? 0.05 : 0);
           b.g.object3D.scale.setScalar(both ? 0.55 : 1);
           if (b.tag) b.tag.setAttribute('visible', both);
-          Object.keys(b.parts).forEach(function (pn) { b.parts[pn].setAttribute('class', on && o.interactive ? 'clickable' : ''); });
+          Object.keys(b.parts).forEach(function (pn) { hitAll(b.parts[pn], on && o.interactive); });
         });
       }
       function forEachBug(fn) { Object.keys(bugs).forEach(function (n) { fn(bugs[n]); }); }
+      if (o.interactive) forEachBug(function (b) { Object.keys(b.parts).forEach(function (pn) { hitAll(b.parts[pn], true); }); });
       var reveal = !!o.reveal;
       inst.set = function (pn) {
         picked = pn;
@@ -866,8 +872,10 @@
       mk(tray, { position: '0 0.365 0.01', 'ui-panel': { text: '零件', width: 0.3, height: 0.05, fontSize: 28, bold: true, bg: '#3a3a46', opacity: 0 } });
       trayKinds.forEach(function (kind, k) {
         var y = 0.265 - k * 0.135;
-        var g = mk(tray, { position: '0 ' + y.toFixed(3) + ' 0', class: o.interactive ? 'clickable' : '' });
-        trayBg[kind] = mk(g, { geometry: 'primitive: plane; width: 0.31; height: 0.122', position: '0 0 0.001', material: 'shader: flat; color: #4a4a58; transparent: true; opacity: 0.95' });
+        var g = mk(tray, { position: '0 ' + y.toFixed(3) + ' 0' });
+        // 前面這塊半透明的板子就是光線點的地方（clickable 要放在有形狀的實體上）
+        trayBg[kind] = mk(g, { geometry: 'primitive: plane; width: 0.31; height: 0.122', position: '0 0 0.075', class: o.interactive ? 'clickable' : '', material: 'shader: flat; color: #4a4a58; transparent: true; opacity: 0.12; depthWrite: false' });
+        mk(g, { geometry: 'primitive: plane; width: 0.31; height: 0.122', position: '0 0 0.001', material: 'shader: flat; color: #4a4a58' });
         if (kind === 'del') {
           [45, -45].forEach(function (a) { mk(g, { geometry: 'primitive: box; width: 0.07; height: 0.012; depth: 0.01', position: '-0.07 0.012 0.012', rotation: '0 0 ' + a, material: 'shader: flat; color: #ff6b6b' }); });
           mk(g, { position: '0.035 0.012 0.02', 'ui-panel': { text: '拿掉', width: 0.13, height: 0.05, fontSize: 30, bold: true, bg: '#4a4a58', color: '#ffd0d0', opacity: 0, padding: 0 } });
@@ -882,7 +890,7 @@
       });
       function choose(kind) {   // 點托盤：選這個零件（再點一次取消）
         sel = sel === kind ? null : kind;
-        Object.keys(trayBg).forEach(function (k) { trayBg[k].setAttribute('material', 'color', k === sel ? '#b8902a' : '#4a4a58'); });
+        Object.keys(trayBg).forEach(function (k) { trayBg[k].setAttribute('material', { color: k === sel ? '#ffcf4a' : '#4a4a58', opacity: k === sel ? 0.45 : 0.12 }); });
         if (!sel) update('取消選擇。也可以直接按住扳機把零件拖到板子上。');
         else if (sel === 'del') update('選了「拿掉」：點板子上的零件就會拿掉。再點一次「拿掉」取消。');
         else update('選了' + KIND_LABEL[sel] + '：點板子上兩個接點中間，就會放上去。可以連續放，再點一次托盤取消。');
@@ -904,9 +912,10 @@
         var s = slots.filter(function (x) { return x.id === slotId; })[0]; if (!s) return;
         remove(slotId);
         var p = { kind: kind, flip: !!(extra && extra.flip), closed: extra && extra.closed !== undefined ? extra.closed : true };
-        p.el = mk(board, { position: s.x + ' ' + s.y + ' 0', rotation: '0 0 ' + (s.v ? -90 : 0) + (p.flip ? '' : '') , class: o.interactive ? 'clickable' : '' });
+        p.el = mk(board, { position: s.x + ' ' + s.y + ' 0', rotation: '0 0 ' + (s.v ? -90 : 0) });
         p.body = mk(p.el, { rotation: '0 0 ' + (p.flip ? 180 : 0) });
-        mk(p.el, { geometry: 'primitive: box; width: ' + (s.len - 0.05) + '; height: 0.08; depth: 0.06', position: '0 0 0.03', material: 'shader: flat; transparent: true; opacity: 0.01; depthWrite: false' });
+        // 看不見的盒子：光線點的地方（比零件大一點，比較好點）
+        mk(p.el, { geometry: 'primitive: box; width: ' + (s.len - 0.04) + '; height: 0.1; depth: 0.12', position: '0 0 0.05', class: o.interactive ? 'clickable' : '', material: 'shader: flat; transparent: true; opacity: 0.01; depthWrite: false' });
         drawPart(p.body, kind, s.len, p); setLever(p);
         p.label = mk(p.el, { position: '0 ' + (s.v ? '0' : '0.07') + ' 0.09', rotation: '0 0 ' + (s.v ? 90 : 0), visible: labelsOn, 'ui-panel': { text: KIND_LABEL[kind], width: 0.12, height: 0.045, fontSize: 28, bg: '#0d1530', opacity: 0.8, padding: 0.005 } });
         s.hint.setAttribute('visible', false);
