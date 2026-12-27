@@ -259,7 +259,7 @@
     }
   };
 
-  // ---------- 太陽位置：站在操場面向南方，看太陽一天怎麼移動、竹竿的影子怎麼變 ----------
+  // ---------- 太陽位置：站在操場面向北方（北方在前面，和地圖一樣），看太陽一天怎麼移動、竹竿的影子怎麼變 ----------
   // 簡化：上午 6 點從正東升起、下午 6 點從正西落下，中午在正南方。
   // 中午最高設在 50 度，學生不用把頭抬太高（臺北實際約 41 到 88 度，看季節）。
   var SUN_STATES = ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'];
@@ -272,7 +272,7 @@
     '下午5點': '下午 5 點：太陽快從西方落下，位置很低。影子很長，在竹竿的東邊。'
   };
   var MAX_ALT = 50, POLE_H = 1.2;
-  function sunDir(hour) {   // 面向南方（-Z）：東在左（-X）、西在右（+X）
+  function sunDir(hour) {   // 模型內部座標：南方是 -Z、東是 -X、西是 +X（整組再轉 180 度，讓學生面向北方）
     var p = (hour - 12) / 6 * Math.PI / 2, alt = MAX_ALT * Math.cos(p) * Math.PI / 180;
     return { x: Math.sin(p) * Math.cos(alt), y: Math.sin(alt), z: -Math.cos(p) * Math.cos(alt), alt: alt };
   }
@@ -281,19 +281,21 @@
     states: SUN_STATES, say: SUN_SAY,
     build: function (root, o) {
       var inst = { onPick: null };
-      mk(root, { geometry: 'primitive: cylinder; radius: 0.03; height: ' + POLE_H + '; segmentsRadial: 10', position: '0 ' + POLE_H / 2 + ' 0', material: 'color: #c9b26a; roughness: 0.7' });
-      mk(root, { geometry: 'primitive: cylinder; radius: 0.12; height: 0.04; segmentsRadial: 16', position: '0 0.02 0', material: 'color: #8a8478; roughness: 1' });
+      // 學生面向北方（和地圖一樣，北方在前面、上面）：東在右、西在左，太陽在背後的南方天空
+      var w = mk(root, { rotation: '0 180 0' });
+      mk(w, { geometry: 'primitive: cylinder; radius: 0.03; height: ' + POLE_H + '; segmentsRadial: 10', position: '0 ' + POLE_H / 2 + ' 0', material: 'color: #c9b26a; roughness: 0.7' });
+      mk(w, { geometry: 'primitive: cylinder; radius: 0.12; height: 0.04; segmentsRadial: 16', position: '0 0.02 0', material: 'color: #8a8478; roughness: 1' });
       // 地上的方位字，還有遠方的方位牌
       [['南', 0, -1.0], ['北', 0, 1.0], ['東', -1.0, 0], ['西', 1.0, 0]].forEach(function (d) {
-        mk(root, { position: d[1] + ' 0.012 ' + d[2], rotation: '-90 0 0', 'ui-panel': { text: d[0], width: 0.3, height: 0.3, fontSize: 120, bold: true, bg: '#ffffff', color: '#1f3b66', opacity: 0.75, radius: 0.15 } });
+        mk(w, { position: d[1] + ' 0.012 ' + d[2], rotation: '-90 180 0', 'ui-panel': { text: d[0], width: 0.3, height: 0.3, fontSize: 120, bold: true, bg: '#ffffff', color: '#1f3b66', opacity: 0.75, radius: 0.15 } });
       });
-      [['南方', 0, -14, 0], ['東方（太陽升起）', -14, 0, 90], ['西方（太陽落下）', 14, 0, -90]].forEach(function (d) {
-        mk(root, { position: d[1] + ' 1.6 ' + d[2], rotation: '0 ' + d[3] + ' 0', 'ui-panel': { text: d[0], width: 2.6, height: 0.5, fontSize: 70, bold: true, bg: '#1f3b66', opacity: 0.75 } });
+      [['南方（中午太陽在這邊）', 0, -14, 0], ['北方', 0, 14, 180], ['東方（太陽升起）', -14, 0, 90], ['西方（太陽落下）', 14, 0, -90]].forEach(function (d) {
+        mk(w, { position: d[1] + ' 1.6 ' + d[2], rotation: '0 ' + d[3] + ' 0', 'ui-panel': { text: d[0], width: 2.6, height: 0.5, fontSize: 70, bold: true, bg: '#1f3b66', opacity: 0.75 } });
       });
-      var sun = mk(root, { position: '0 10 -10' });
+      var sun = mk(w, { position: '0 10 -10' });
       mk(sun, { geometry: 'primitive: sphere; radius: 0.8; segmentsWidth: 20; segmentsHeight: 14', material: 'shader: flat; color: #fff4b8' });
       mk(sun, { geometry: 'primitive: sphere; radius: 1.5; segmentsWidth: 16; segmentsHeight: 10', material: 'shader: flat; color: #ffd36a; transparent: true; opacity: 0.25; depthWrite: false' });
-      var shadowYaw = mk(root, { position: '0 0.006 0' });
+      var shadowYaw = mk(w, { position: '0 0.006 0' });
       var shadow = mk(shadowYaw, { geometry: 'primitive: plane; width: 0.07; height: 1', rotation: '-90 0 0', material: 'shader: flat; color: #16230f; transparent: true; opacity: 0.6' });
       var clock = mk(root, { position: '1.0 1.15 0.2', rotation: '0 -15 0', 'ui-panel': { text: '', width: 0.62, height: 0.17, fontSize: 44, bold: true, bg: '#0d1530' } });
       var reveal = !!o.reveal, current = o.state && SUN_HOUR[o.state] ? o.state : '上午7點';
@@ -308,7 +310,7 @@
         shadow.setAttribute('visible', reveal);
         clock.setAttribute('ui-panel', 'text', name.replace(/(\d+)點/, ' $1 點'));
         var sl = document.getElementById('sunlight'), sky = document.getElementById('sky');
-        if (sl) { sl.setAttribute('position', (d.x * 5).toFixed(2) + ' ' + (d.y * 5).toFixed(2) + ' ' + (d.z * 5).toFixed(2)); sl.setAttribute('light', 'intensity', (0.25 + 0.8 * Math.sin(d.alt)).toFixed(2)); }
+        if (sl) { sl.setAttribute('position', (-d.x * 5).toFixed(2) + ' ' + (d.y * 5).toFixed(2) + ' ' + (-d.z * 5).toFixed(2)); sl.setAttribute('light', 'intensity', (0.25 + 0.8 * Math.sin(d.alt)).toFixed(2)); }
         if (sky) sky.setAttribute('color', d.alt < 0.3 ? '#f2c49a' : d.alt < 0.6 ? '#a9cfe8' : '#86c0ea');
         current = name;
       }
