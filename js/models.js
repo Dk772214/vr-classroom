@@ -484,5 +484,335 @@
     }
   };
 
+  // ---------- 電路實驗台：自由拼裝電池、燈泡、開關、導線，看串聯和並聯 ----------
+  // 板子上有 4×3 個接點，零件放在相鄰兩個接點之間。用節點電壓法算每個燈泡的亮度。
+  var CIRCUIT_STATES = ['空白', '串聯', '並聯', '電池串聯', '電池並聯'];
+  var CIRCUIT_SAY = {
+    '空白': '板子清空了。把電池、燈泡、開關用導線接成一圈試試看。',
+    '串聯': '燈泡串聯：兩個燈泡接在同一條路上。',
+    '並聯': '燈泡並聯：兩個燈泡各有一條路。',
+    '電池串聯': '電池串聯：兩個電池頭尾相接。',
+    '電池並聯': '電池並聯：兩個電池正極接正極、負極接負極。'
+  };
+  var GX = [-0.45, -0.15, 0.15, 0.45], GY = [0.25, 0, -0.25], E_BAT = 1.5, R_BAT = 0.05, R_BULB = 1, G_WIRE = 1000;
+  var V_REF = E_BAT * R_BULB / (R_BULB + R_BAT);   // 一個電池接一個燈泡時燈泡的電壓（正常亮度）
+  var KIND_LABEL = { battery: '電池', bulb: '燈泡', sw: '開關', wire: '導線' };
+  function circuitSlots() {
+    var list = [];
+    for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) list.push({ id: 'h' + r + c, a: r * 4 + c, b: r * 4 + c + 1, x: (GX[c] + GX[c + 1]) / 2, y: GY[r], v: false, len: 0.3 });
+    for (var r2 = 0; r2 < 2; r2++) for (var c2 = 0; c2 < 4; c2++) list.push({ id: 'v' + r2 + c2, a: r2 * 4 + c2, b: (r2 + 1) * 4 + c2, x: GX[c2], y: (GY[r2] + GY[r2 + 1]) / 2, v: true, len: 0.25 });
+    return list;
+  }
+  var CIRCUIT_PRESETS = {
+    '空白': {},
+    '串聯': { h00: 'battery', h01: 'sw', h02: 'bulb', v03: 'wire', h12: 'bulb', h11: 'wire', h10: 'wire', v00: 'wire' },
+    '並聯': { h00: 'battery', h01: 'sw', h02: 'wire', v02: 'bulb', v03: 'bulb', h10: 'wire', h11: 'wire', h12: 'wire', v00: 'wire' },
+    '電池串聯': { h00: 'battery', h01: 'battery', h02: 'sw', v03: 'bulb', h12: 'wire', h11: 'wire', h10: 'wire', v00: 'wire' },
+    '電池並聯': { h00: 'battery', h10: 'battery', v00: 'wire', v01: 'wire', h01: 'sw', v02: 'bulb', v10: 'wire', h20: 'wire', h21: 'wire', v12: 'wire' }
+  };
+  // 解電路：電池用「電流源＋內電阻」表示，每個接點加一點點漏電讓方程式一定解得出來
+  function solveCircuit(slots, parts) {
+    var n = 12, G = [], I = [], i, j;
+    for (i = 0; i < n; i++) { G.push(new Array(n).fill(0)); G[i][i] = 1e-9; I.push(0); }
+    function cond(a, b, g) { G[a][a] += g; G[b][b] += g; G[a][b] -= g; G[b][a] -= g; }
+    slots.forEach(function (s) {
+      var p = parts[s.id]; if (!p) return;
+      if (p.kind === 'wire' || (p.kind === 'sw' && p.closed)) cond(s.a, s.b, G_WIRE);
+      else if (p.kind === 'bulb') cond(s.a, s.b, 1 / R_BULB);
+      else if (p.kind === 'battery') {
+        var pos = p.flip ? s.a : s.b, neg = p.flip ? s.b : s.a;
+        cond(pos, neg, 1 / R_BAT); I[pos] += E_BAT / R_BAT; I[neg] -= E_BAT / R_BAT;
+      }
+    });
+    for (i = 0; i < n; i++) {   // 高斯消去法
+      var mx = i; for (j = i + 1; j < n; j++) if (Math.abs(G[j][i]) > Math.abs(G[mx][i])) mx = j;
+      var t = G[i]; G[i] = G[mx]; G[mx] = t; var u = I[i]; I[i] = I[mx]; I[mx] = u;
+      for (j = i + 1; j < n; j++) {
+        var f = G[j][i] / G[i][i]; if (!f) continue;
+        for (var k = i; k < n; k++) G[j][k] -= f * G[i][k];
+        I[j] -= f * I[i];
+      }
+    }
+    var V = new Array(n).fill(0);
+    for (i = n - 1; i >= 0; i--) { var sum = I[i]; for (j = i + 1; j < n; j++) sum -= G[i][j] * V[j]; V[i] = sum / G[i][i]; }
+    var out = {};
+    slots.forEach(function (s) {
+      var p = parts[s.id]; if (!p) return;
+      var cur = 0, volt = V[s.a] - V[s.b];   // cur > 0：電流從 a 流到 b
+      if (p.kind === 'wire' || (p.kind === 'sw' && p.closed)) cur = volt * G_WIRE;
+      else if (p.kind === 'bulb') cur = volt / R_BULB;
+      else if (p.kind === 'battery') {
+        var pos = p.flip ? s.a : s.b, neg = p.flip ? s.b : s.a, inside = (E_BAT - (V[pos] - V[neg])) / R_BAT;   // 電池裡面：負極流到正極
+        cur = p.flip ? -inside : inside;
+      }
+      out[s.id] = { cur: cur, volt: Math.abs(volt) };
+    });
+    return out;
+  }
+  M.circuit = {
+    free: { pos: '0 1.25 -1.55', scale: 1 },
+    center: { pos: '0 1.25 -1.55', scale: 1 },
+    side: { pos: '-1.45 1.25 -1.55', scale: 0.6, rot: '0 35 0' },
+    states: CIRCUIT_STATES, say: CIRCUIT_SAY,
+    build: function (root, o) {
+      var inst = { onPick: null }, slots = circuitSlots(), parts = {}, flow = !!o.free, labelsOn = false, lastResult = {};
+      var board = mk(root, { rotation: '-12 0 0' });
+      mk(board, { geometry: 'primitive: plane; width: 1.18; height: 0.78', position: '0 0 -0.012', material: 'color: #e9e2cf; roughness: 0.9; src: url(images/tex/wood-floor.jpg); repeat: 1 1' });
+      mk(board, { geometry: 'primitive: plane; width: 1.1; height: 0.7', position: '0 0 -0.008', material: 'color: #2f4f3a; roughness: 0.9' });
+      var nodes = [];
+      for (var r = 0; r < 3; r++) for (var c = 0; c < 4; c++) {
+        nodes.push(mk(board, { geometry: 'primitive: cylinder; radius: 0.018; height: 0.012; segmentsRadial: 12', rotation: '90 0 0', position: GX[c] + ' ' + GY[r] + ' 0', material: 'color: #d8b34a; metalness: 0.6; roughness: 0.4' }));
+      }
+      // 空格的提示線（淡淡的）
+      slots.forEach(function (s) {
+        s.hint = mk(board, { geometry: 'primitive: plane; width: ' + (s.v ? 0.006 : s.len - 0.06) + '; height: ' + (s.v ? s.len - 0.06 : 0.006), position: s.x + ' ' + s.y + ' -0.004', material: 'shader: flat; color: #6f9a7c; transparent: true; opacity: 0.5' });
+      });
+      var warn = mk(board, { position: '0 0.43 0.01', visible: false, 'ui-panel': { text: '⚠ 短路！', width: 0.5, height: 0.08, fontSize: 40, bold: true, bg: '#b3261e' } });
+
+      // ---- 零件的樣子（都畫在長度 L 的水平方向，直的再轉 -90 度） ----
+      function lead(g, L, inner) {
+        [-1, 1].forEach(function (sd) {
+          var len = L / 2 - inner;
+          mk(g, { geometry: 'primitive: box; width: ' + len.toFixed(3) + '; height: 0.01; depth: 0.01', position: (sd * (inner + len / 2)).toFixed(3) + ' 0 0.012', material: 'color: #c87533; metalness: 0.5; roughness: 0.4' });
+        });
+      }
+      function drawPart(g, kind, L, p) {
+        if (kind === 'wire') {
+          mk(g, { geometry: 'primitive: box; width: ' + (L - 0.02).toFixed(3) + '; height: 0.012; depth: 0.012', position: '0 0 0.012', material: 'color: #c87533; metalness: 0.5; roughness: 0.4' });
+        } else if (kind === 'battery') {
+          lead(g, L, 0.08);
+          mk(g, { geometry: 'primitive: cylinder; radius: 0.034; height: 0.14; segmentsRadial: 16', rotation: '0 0 90', position: '0 0 0.035', material: 'color: #2d6cdf; roughness: 0.5' });
+          mk(g, { geometry: 'primitive: cylinder; radius: 0.035; height: 0.03; segmentsRadial: 16', rotation: '0 0 90', position: '0.055 0 0.035', material: 'color: #c0392b; roughness: 0.5' });
+          mk(g, { geometry: 'primitive: cylinder; radius: 0.012; height: 0.012; segmentsRadial: 10', rotation: '0 0 90', position: '0.076 0 0.035', material: 'color: #c9ccd3; metalness: 0.7' });
+          mk(g, { position: '0.055 0 0.072', 'ui-panel': { text: '+', width: 0.04, height: 0.04, fontSize: 34, bold: true, bg: '#c0392b', opacity: 0, padding: 0 } });
+          mk(g, { position: '-0.05 0 0.072', 'ui-panel': { text: '−', width: 0.04, height: 0.04, fontSize: 34, bold: true, bg: '#2d6cdf', opacity: 0, padding: 0 } });
+        } else if (kind === 'bulb') {
+          lead(g, L, 0.035);
+          mk(g, { geometry: 'primitive: cylinder; radius: 0.022; height: 0.03; segmentsRadial: 12', rotation: '90 0 0', position: '0 0 0.02', material: 'color: #9aa1ab; metalness: 0.6' });
+          p.glass = mk(g, { geometry: 'primitive: sphere; radius: 0.042; segmentsWidth: 16; segmentsHeight: 12', position: '0 0 0.06', material: 'shader: flat; color: #6b7080; transparent: true; opacity: 0.9' });
+          p.halo = mk(g, { geometry: 'primitive: circle; radius: 0.1; segments: 20', position: '0 0 0.058', visible: false, material: 'shader: flat; color: #ffe27a; transparent: true; opacity: 0.4; depthWrite: false' });
+        } else if (kind === 'sw') {
+          lead(g, L, 0.055);
+          mk(g, { geometry: 'primitive: box; width: 0.13; height: 0.05; depth: 0.012', position: '0 0 0.008', material: 'color: #3a3f4a' });
+          [-0.05, 0.05].forEach(function (x) { mk(g, { geometry: 'primitive: cylinder; radius: 0.01; height: 0.025; segmentsRadial: 8', rotation: '90 0 0', position: x + ' 0 0.024', material: 'color: #d8b34a; metalness: 0.6' }); });
+          p.leverPivot = mk(g, { position: '-0.05 0 0.036' });
+          mk(p.leverPivot, { geometry: 'primitive: box; width: 0.11; height: 0.012; depth: 0.012', position: '0.055 0 0', material: 'color: #c9ccd3; metalness: 0.6; roughness: 0.3' });
+          mk(p.leverPivot, { geometry: 'primitive: box; width: 0.02; height: 0.03; depth: 0.02', position: '0.1 0 0.01', material: 'color: #d33' });
+        }
+      }
+      function setLever(p) { if (p.leverPivot) p.leverPivot.setAttribute('rotation', '0 ' + (p.closed ? 0 : -35) + ' 0'); }
+
+      // ---- 托盤（右邊）：拖出新的零件 ----
+      var trayKinds = ['battery', 'bulb', 'sw', 'wire'];
+      var tray = mk(board, { position: '0.78 0 0' });
+      mk(tray, { geometry: 'primitive: plane; width: 0.34; height: 0.78', position: '0 0 -0.012', material: 'color: #3a3a46; roughness: 0.9' });
+      mk(tray, { position: '0 0.34 0.01', 'ui-panel': { text: '零件', width: 0.3, height: 0.06, fontSize: 30, bold: true, bg: '#3a3a46', opacity: 0 } });
+      trayKinds.forEach(function (kind, k) {
+        var y = 0.24 - k * 0.165;
+        var g = mk(tray, { position: '0 ' + y.toFixed(3) + ' 0', class: o.interactive ? 'clickable' : '' });
+        mk(g, { geometry: 'primitive: plane; width: 0.3; height: 0.13', position: '0 0 0.001', material: 'color: #4a4a58; transparent: true; opacity: 0.9' });
+        var icon = mk(g, { position: '0 0.012 0', scale: '0.8 0.8 0.8' }); drawPart(icon, kind, 0.26, { closed: true });
+        mk(g, { position: '0 -0.05 0.02', 'ui-panel': { text: KIND_LABEL[kind], width: 0.14, height: 0.04, fontSize: 28, bg: '#4a4a58', opacity: 0, padding: 0 } });
+        if (o.interactive) g.addEventListener('mousedown', function (evt) { startDrag(evt, { kind: kind, from: null }); });
+      });
+
+      // ---- 放零件、拿掉零件 ----
+      function place(slotId, kind, extra) {
+        var s = slots.filter(function (x) { return x.id === slotId; })[0]; if (!s) return;
+        remove(slotId);
+        var p = { kind: kind, flip: !!(extra && extra.flip), closed: extra && extra.closed !== undefined ? extra.closed : true };
+        p.el = mk(board, { position: s.x + ' ' + s.y + ' 0', rotation: '0 0 ' + (s.v ? -90 : 0) + (p.flip ? '' : '') , class: o.interactive ? 'clickable' : '' });
+        p.body = mk(p.el, { rotation: '0 0 ' + (p.flip ? 180 : 0) });
+        mk(p.el, { geometry: 'primitive: box; width: ' + (s.len - 0.05) + '; height: 0.08; depth: 0.06', position: '0 0 0.03', material: 'shader: flat; transparent: true; opacity: 0.01; depthWrite: false' });
+        drawPart(p.body, kind, s.len, p); setLever(p);
+        p.label = mk(p.el, { position: '0 ' + (s.v ? '0' : '0.07') + ' 0.09', rotation: '0 0 ' + (s.v ? 90 : 0), visible: labelsOn, 'ui-panel': { text: KIND_LABEL[kind], width: 0.12, height: 0.045, fontSize: 28, bg: '#0d1530', opacity: 0.8, padding: 0.005 } });
+        s.hint.setAttribute('visible', false);
+        if (o.interactive) p.el.addEventListener('mousedown', function (evt) { startDrag(evt, { kind: kind, from: slotId }); });
+        parts[slotId] = p;
+      }
+      function remove(slotId) {
+        var p = parts[slotId]; if (!p) return;
+        if (p.el.parentNode) p.el.parentNode.removeChild(p.el);
+        delete parts[slotId];
+        slots.forEach(function (s) { if (s.id === slotId) s.hint.setAttribute('visible', true); });
+      }
+      function load(name) {
+        Object.keys(parts).forEach(remove);
+        var pre = CIRCUIT_PRESETS[name] || {};
+        Object.keys(pre).forEach(function (id) { place(id, pre[id]); });
+        update(CIRCUIT_SAY[name] || '');
+      }
+
+      // ---- 拖曳：指著零件按住扳機，移到兩個接點之間放開 ----
+      var drag = null, cam = document.getElementById('camera');
+      var plane = THREE.Plane ? new THREE.Plane() : null, nrm = THREE.Vector3 ? new THREE.Vector3() : null, pt = THREE.Vector3 ? new THREE.Vector3() : null, hit = THREE.Vector3 ? new THREE.Vector3() : null, q = THREE.Quaternion ? new THREE.Quaternion() : null;
+      function startDrag(evt, info) {
+        if (drag) return;
+        var cursorEl = evt.detail && evt.detail.cursorEl;
+        if (!cursorEl || !cursorEl.components || !cursorEl.components.raycaster) return;
+        var ghost = mk(board, { position: '0 0 0.08', scale: '1.1 1.1 1.1' });
+        var gp = { closed: true };
+        var from = info.from && parts[info.from];
+        if (from) { gp.flip = from.flip; gp.closed = from.closed; from.el.setAttribute('visible', false); }
+        drawPart(mk(ghost, { rotation: '0 0 ' + (gp.flip ? 180 : 0) }), info.kind, 0.28, gp);
+        if (cam) cam.setAttribute('look-controls', 'enabled', false);
+        drag = { info: info, ghost: ghost, cursorEl: cursorEl, t0: performance.now(), moved: 0, gp: gp, start: null };
+        drag.stop = everyFrame(root, follow);
+        cursorEl.addEventListener('mouseup', drop, { once: true });
+      }
+      function follow() {
+        if (!drag || !plane) return;
+        var rc = drag.cursorEl.components.raycaster;
+        rc.updateOriginDirection();
+        board.object3D.getWorldQuaternion(q);
+        nrm.set(0, 0, 1).applyQuaternion(q);
+        pt.set(0, 0, 0.06); board.object3D.localToWorld(pt);
+        plane.setFromNormalAndCoplanarPoint(nrm, pt);
+        if (rc.raycaster.ray.intersectPlane(plane, hit)) {
+          board.object3D.worldToLocal(hit);
+          if (!drag.start) drag.start = { x: hit.x, y: hit.y };
+          drag.moved = Math.max(drag.moved, Math.hypot(hit.x - drag.start.x, hit.y - drag.start.y));
+          drag.ghost.object3D.position.set(hit.x, hit.y, 0.08);
+          var s = nearest(hit.x, hit.y);
+          drag.ghost.object3D.rotation.z = s && s.v ? -Math.PI / 2 : 0;
+          drag.at = { x: hit.x, y: hit.y };
+        }
+      }
+      function nearest(x, y) {
+        var best = null, bd = 0.11;
+        slots.forEach(function (s) { var d = Math.hypot(s.x - x, s.y - y); if (d < bd) { bd = d; best = s; } });
+        return best;
+      }
+      function drop() {
+        if (!drag) return;
+        var d = drag; drag = null; d.stop();
+        if (cam) cam.setAttribute('look-controls', 'enabled', true);
+        if (d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
+        var from = d.info.from, fp = from && parts[from];
+        // 只是點一下：開關切換、電池換方向
+        if (fp && d.moved < 0.03 && performance.now() - d.t0 < 450) {
+          fp.el.setAttribute('visible', true);
+          if (fp.kind === 'sw') { fp.closed = !fp.closed; setLever(fp); update(fp.closed ? '開關按下去：這條路接通了。' : '開關打開：這條路斷開了。'); }
+          else if (fp.kind === 'battery') { var keep = { flip: !fp.flip }; place(from, 'battery', keep); update('電池換方向了：正極（紅色那頭）換到另一邊。'); }
+          else update(KIND_LABEL[fp.kind] + '：把它拖到板子外面就會拿掉。');
+          return;
+        }
+        var at = d.at, s = at ? nearest(at.x, at.y) : null;
+        if (!s || (at && (Math.abs(at.x) > 0.6 || Math.abs(at.y) > 0.4))) {   // 拖到板子外面：拿掉
+          if (fp) { remove(from); update(KIND_LABEL[fp.kind] + '拿掉了。'); } else update('');
+          return;
+        }
+        if (parts[s.id] && s.id !== from) {   // 那裡已經有零件
+          if (fp) fp.el.setAttribute('visible', true);
+          update('那個位置已經有零件了，先把它拖到板子外面拿掉。');
+          return;
+        }
+        if (fp) remove(from);
+        place(s.id, d.info.kind, { flip: d.gp.flip, closed: d.gp.closed });
+        update('');
+      }
+
+      // ---- 算電路、更新燈泡和電流 ----
+      var dots = [];
+      function update(prefix) {
+        var res = solveCircuit(slots, parts), short = false, bulbs = [], bats = [];
+        lastResult = res;
+        Object.keys(parts).forEach(function (id) {
+          var p = parts[id], r = res[id];
+          if (p.kind === 'battery') { bats.push(r); if (Math.abs(r.cur) > 8) short = true; }
+          if (p.kind === 'bulb') bulbs.push({ p: p, r: r });
+        });
+        warn.setAttribute('visible', short);
+        Object.keys(parts).forEach(function (id) {
+          var p = parts[id];
+          if (p.kind === 'battery' && p.body) p.body.querySelectorAll && p.body.querySelectorAll('[geometry]').forEach(function (e, i) { if (i === 2) e.setAttribute('material', 'color', short ? '#ff3b30' : '#2d6cdf'); });
+        });
+        var lit = 0, words = [];
+        bulbs.forEach(function (b) {
+          var br = short ? 0 : Math.pow(b.r.volt / V_REF, 2);
+          b.br = br;
+          var on = br > 0.03;
+          if (on) lit++;
+          var k = Math.min(1, br), col = on ? 'rgb(' + Math.round(150 + 105 * k) + ',' + Math.round(140 + 100 * k) + ',' + Math.round(80 + 60 * k) + ')' : '#6b7080';
+          b.p.glass.setAttribute('material', 'color', col);
+          b.p.halo.setAttribute('visible', on);
+          if (on) { var sc = 0.6 + 0.5 * Math.min(br, 2.5); b.p.halo.object3D.scale.set(sc, sc, sc); b.p.halo.setAttribute('material', 'opacity', Math.min(0.85, 0.25 + 0.3 * br).toFixed(2)); }
+          words.push(!on ? '不亮' : br < 0.5 ? '有點暗' : br < 1.6 ? '正常亮' : '很亮');
+        });
+        // 說明
+        var msg = '';
+        if (short) msg = '⚠ 短路！導線直接把電池的正極和負極接在一起，電流沒有經過燈泡。真的電池這樣接會發燙、很危險，請把那條導線拿掉。';
+        else if (!bulbs.length) msg = bats.length ? '放一個燈泡，用導線把電池和燈泡接成一圈。' : '從右邊的托盤拖出電池、燈泡和導線，接成一圈試試看。';
+        else if (!lit) {
+          var back = bats.some(function (r) { return r.cur < -0.05; });
+          msg = back ? '有電池方向相反，電被抵消了。點一下電池可以換方向。' : '燈泡沒有亮：檢查有沒有接成一圈、開關有沒有按下去、電池的方向對不對。';
+        } else {
+          msg = '亮了 ' + lit + ' 個燈泡（' + words.join('、') + '）。';
+          var on = bulbs.filter(function (b) { return b.br > 0.03; });
+          if (on.length >= 2) {
+            // 拿掉一個燈泡，看其他燈泡會不會熄滅：會熄滅＝串聯，還會亮＝並聯
+            var ids = Object.keys(parts).filter(function (id) { return parts[id].kind === 'bulb' && on.some(function (b) { return b.p === parts[id]; }); });
+            var allOut = true, allStay = true;
+            ids.forEach(function (rm) {
+              var copy = {}; Object.keys(parts).forEach(function (id) { if (id !== rm) copy[id] = parts[id]; });
+              var r2 = solveCircuit(slots, copy);
+              ids.forEach(function (id) {
+                if (id === rm) return;
+                var stillOn = Math.pow(r2[id].volt / V_REF, 2) > 0.03;
+                if (stillOn) allOut = false; else allStay = false;
+              });
+            });
+            if (allOut) msg += '這是燈泡串聯：電流只有一條路，依序經過每個燈泡，所以比較暗；拿掉一個，其他也會熄滅。';
+            else if (allStay) msg += '這是燈泡並聯：每個燈泡各有一條路，亮度和只接一個差不多；拿掉一個，其他還會亮。';
+            else msg += '有串聯也有並聯，比比看哪個燈泡比較亮。';
+          }
+          var active = bats.filter(function (r) { return Math.abs(r.cur) > 0.05; }).length;
+          var maxBulbV = Math.max.apply(null, on.map(function (b) { return b.r.volt; }));
+          if (active >= 2) msg += maxBulbV > 1.7 ? '電池串聯：電壓加起來，燈泡變得更亮。' : '電池並聯：燈泡亮度和一個電池差不多，但電池可以用比較久。';
+          if (bats.some(function (r) { return r.cur < -0.05; })) msg += '有一個電池方向相反，點一下可以換方向。';
+        }
+        if (o.info) o.info((prefix ? prefix + '\n' : '') + msg);
+        // 電流的小黃點
+        dots.forEach(function (d) { if (d.el.parentNode) d.el.parentNode.removeChild(d.el); });
+        dots = [];
+        if (!short && flow) {
+          slots.forEach(function (s) {
+            var r = res[s.id]; if (!r || Math.abs(r.cur) < 0.05) return;
+            for (var k = 0; k < 2; k++) {
+              var e = mk(board, { geometry: 'primitive: sphere; radius: 0.011; segmentsWidth: 6; segmentsHeight: 4', material: 'shader: flat; color: #ffe066' });
+              dots.push({ el: e, s: s, t: k / 2, dir: r.cur > 0 ? 1 : -1, speed: Math.min(1.6, 0.25 + 0.35 * Math.abs(r.cur)) });
+            }
+          });
+        }
+      }
+      var nodeXY = []; for (var nr = 0; nr < 3; nr++) for (var nc = 0; nc < 4; nc++) nodeXY.push([GX[nc], GY[nr]]);
+      everyFrame(root, function (dt) {
+        dots.forEach(function (d) {
+          d.t = (d.t + d.speed * dt) % 1;
+          var a = nodeXY[d.s.a], b = nodeXY[d.s.b], t = d.dir > 0 ? d.t : 1 - d.t;
+          d.el.object3D.position.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, 0.03);
+        });
+      });
+
+      inst.set = function (name) { if (CIRCUIT_PRESETS[name]) load(name); };
+      inst.reveal = function () {};
+      inst.labels = function (on) { labelsOn = on; Object.keys(parts).forEach(function (id) { parts[id].label.setAttribute('visible', on); }); };
+      inst.result = function () { return lastResult; };
+      inst.parts = parts;
+      if (o.free) {
+        inst.tools = [
+          { row: 2, label: '清空', onPress: function () { load('空白'); } },
+          { row: 2, label: '燈泡串聯', onPress: function () { load('串聯'); } },
+          { row: 2, label: '燈泡並聯', onPress: function () { load('並聯'); } },
+          { row: 2, label: '電池串聯', onPress: function () { load('電池串聯'); } },
+          { row: 2, label: '電池並聯', onPress: function () { load('電池並聯'); } },
+          { label: '電流', on: '電流', start: flow, onPress: function (btn, set) { flow = !flow; set(flow); update(flow ? '黃色小點是電流：從電池的正極出發，經過燈泡，回到負極。' : ''); } }
+        ];
+      }
+      load(CIRCUIT_PRESETS[o.state] ? o.state : '空白');
+      return inst;
+    }
+  };
+
   window.VRModels = M;
 })();

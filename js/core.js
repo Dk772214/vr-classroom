@@ -39,7 +39,9 @@
     insect: { label: '昆蟲', names: ['昆蟲', '蜜蜂', '昆蟲構造', 'insect', 'bee'],
       states: ['頭', '胸', '腹', '腳', '觸角', '翅膀'] },
     sun: { label: '太陽位置', names: ['太陽位置', '太陽', '影子', '竿影', 'sun'],
-      states: ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'] }
+      states: ['上午7點', '上午9點', '中午12點', '下午3點', '下午5點'] },
+    circuit: { label: '電路實驗台', names: ['電路實驗台', '電路', '電路板', 'circuit'],
+      states: ['空白', '串聯', '並聯', '電池串聯', '電池並聯'] }
   };
   var MODEL_KEY = {};
   Object.keys(MODELS).forEach(function (k) { MODELS[k].names.forEach(function (n) { MODEL_KEY[n] = k; }); });
