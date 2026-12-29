@@ -1103,7 +1103,7 @@
           var active = bats.filter(function (r) { return Math.abs(r.cur) > 0.05; }).length;
           var maxBulbV = Math.max.apply(null, on.map(function (b) { return b.r.volt; }));
           if (active >= 2) {
-            msg += maxBulbV > 1.7 ? '電池串聯：電壓加起來，串聯的電池越多，燈泡越亮。' : '電池並聯：燈泡亮度和一個電池差不多，但電池可以用比較久。';
+            msg += maxBulbV > 1.7 ? '電池串聯：電壓加起來，串聯的電池越多，燈泡越亮。' : '電池並聯：燈泡和只接一個電池時一樣亮。';
           }
           if (on.some(function (b) { return b.br > 6; })) msg += '提醒：真的小燈泡接太多顆電池會太亮、發燙，可能燒壞，做實驗時電池的顆數請照老師說的。';
           if (bats.some(function (r) { return r.cur < -0.05; })) msg += '有一個電池方向相反，點一下可以換方向。';

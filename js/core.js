@@ -256,7 +256,7 @@
           var p = String(o).split(/[=＝]/);
           text = str(p[0]); group = str(p.slice(1).join('='));
         }
-        if (!group) errors.push(where + '：「' + text + '」沒有寫分到哪一類，格式是「鐵釘=導體」。');
+        if (!group) errors.push(where + '：「' + text + '」沒有寫分到哪一類，格式是「鐵釘=良導體」。');
         if (group && groups.indexOf(group) < 0) groups.push(group);
         items.push({ text: text, group: group });
       });
@@ -278,8 +278,10 @@
       var pieces = [], hasBattery = false, conductors = 0;
       opts.forEach(function (o) {
         var p = String(o).split(/[=＝]/), text = str(p[0]), kind = str(p.slice(1).join('='));
+        // 康軒課本的說法是「電的良導體／不良導體」，舊的「導體／絕緣體」也照樣能用
+        kind = { '良導體': '導體', '電的良導體': '導體', '不良導體': '絕緣體', '電的不良導體': '絕緣體' }[kind] || kind;
         if (['電池', '導體', '絕緣體'].indexOf(kind) < 0) {
-          errors.push(where + '：「' + text + '」要寫成「名稱=電池」「名稱=導體」或「名稱=絕緣體」。');
+          errors.push(where + '：「' + text + '」要寫成「名稱=電池」「名稱=良導體」或「名稱=不良導體」。');
         }
         if (kind === '電池') { if (hasBattery) errors.push(where + '：接電路題只能有 1 個電池。'); hasBattery = true; }
         if (kind === '導體') conductors++;
@@ -288,7 +290,7 @@
       var gaps = parseInt(str(raw.answer), 10);
       if (str(raw.answer) === '') gaps = 2;
       if (!(gaps >= 1 && gaps <= 3)) errors.push(where + '：接電路題的答案要填電路上有幾個缺口，1、2 或 3。');
-      else if (conductors < gaps) errors.push(where + '：缺口有 ' + gaps + ' 個，但導體只有 ' + conductors + ' 個，不夠接起來。');
+      else if (conductors < gaps) errors.push(where + '：缺口有 ' + gaps + ' 個，但良導體只有 ' + conductors + ' 個，不夠接起來。');
       s.pieces = pieces; s.gaps = gaps; s.hasBattery = hasBattery;
     } else if (type === 'match') {
       limit(LIMITS.match);
