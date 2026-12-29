@@ -77,13 +77,21 @@
       ceiling: function () { return tex('station-wall', '3 3'); },
       floor: function () { return withNormal(tex('station-floor', '8 8', { roughness: 0.6, metalness: 0.2 }), 'station-floor-n'); }
     },
-    lab: {
+    lab: PX ? {
+      walls: true, props: 'lab',
+      wall: function () { return PXM('px-labwall', '10 2', { side: 'back' }); },
+      ceiling: function () { return PXM('px-labceil', '4 4'); },
+      floor: function () { return PXM('px-wood', '8 8'); }
+    } : {
       walls: true, props: 'lab',
       wall: function () { return withNormal(tex('lab-wall', '12 3', { side: 'back' }), 'lab-wall-n', 0.6); },
       ceiling: function () { return tex('lab-wall', '4 4'); },
       floor: function () { return withNormal(tex('wood-floor', '6 6', { roughness: 0.7 }), 'wood-floor-n'); }
     },
-    nature: {
+    nature: PX ? {
+      walls: false, props: 'nature',
+      floor: function () { return PXM('px-grass', '12 12'); }
+    } : {
       walls: false, props: '',
       floor: function () { return tex('grass', '10 10', { roughness: 1 }); }
     },
@@ -94,7 +102,10 @@
       floor: function () { return tex('station-floor', '8 8'); }
     },
     // 草叢：縮小成螞蟻大小，四周是巨大的草
-    meadow: {
+    meadow: PX ? {
+      walls: false, props: 'meadow',
+      floor: function () { return PXM('px-grass', '8 8', { color: '#d8f0b8' }); }
+    } : {
       walls: false, props: 'meadow',
       floor: function () { return tex('grass', '6 6', { roughness: 1, color: '#c8e6a8' }); }
     }
@@ -177,7 +188,7 @@
       // 實驗室的擺設：後面的白板
       var lab = this.labProps = mk(env, { visible: false });
       var board = mk(lab, { position: '0 1.55 ' + (ROOM_R - 0.12), rotation: '0 180 0' });
-      mk(board, { geometry: 'primitive: box; width: 2.1; height: 1.15; depth: 0.04', material: 'color: #8a9099; metalness: 0.4; roughness: 0.5' });
+      mk(board, { geometry: 'primitive: box; width: 2.1; height: 1.15; depth: 0.04', material: PX ? PXM('px-metal', '4 2', { color: '#8a9099' }) : 'color: #8a9099; metalness: 0.4; roughness: 0.5' });
       mk(board, { position: '0 0 0.025', 'ui-panel': { text: '自然教室\n今天的任務：先熟悉怎麼操作', width: 2.0, height: 1.05, fontSize: 56, bg: '#f7f8f6', color: '#2a3a55', border: '#f7f8f6', opacity: 1 } });
 
       // 牆上的燈（答對時一盞盞亮起）
@@ -232,8 +243,8 @@
       // 外太空：遠方的太陽（光從右邊來）
       var outer = this.outerProps = mk(env, { visible: false });
       var sunPivot = this.sunPivot = mk(outer, { position: '0 1.15 -1.45' });   // 繞地球中心轉（學習區轉動模型時太陽跟著轉）
-      mk(sunPivot, { geometry: 'primitive: sphere; radius: 0.9; segmentsWidth: 24; segmentsHeight: 16', position: '14 0.05 0', material: 'shader: flat; color: #fff3c4' });
-      mk(sunPivot, { geometry: 'primitive: circle; radius: 2.2; segments: 32', position: '13.6 0.05 0', rotation: '0 -90 0', material: 'shader: flat; transparent: true; opacity: 0.25; color: #ffd36a; depthWrite: false' });
+      mk(sunPivot, { geometry: 'primitive: sphere; radius: 0.9; segmentsWidth: ' + S(24, 8) + '; segmentsHeight: ' + S(16, 6), position: '14 0.05 0', material: 'shader: flat; color: #fff3c4' });
+      mk(sunPivot, { geometry: 'primitive: circle; radius: 2.2; segments: ' + S(32, 8), position: '13.6 0.05 0', rotation: '0 -90 0', material: 'shader: flat; transparent: true; opacity: 0.25; color: #ffd36a; depthWrite: false' });
       mk(sunPivot, { position: '12 1.25 0', rotation: '0 -90 0', 'ui-panel': { text: '太陽（很遠很遠）', width: 1.6, height: 0.3, fontSize: 40, bg: '#1a1400', color: '#ffe9a8', opacity: 0.7 } });
 
       // 草叢：巨大的草、花和石頭（學生縮小成螞蟻那麼小）
@@ -244,34 +255,48 @@
         if (Math.cos(ga) < -0.82 && gr < 4.5) gr += 1.6;   // 前面留空給模型
         var gh = 2.6 + (gi * 5 % 7) * 0.45;
         mk(meadow, {
-          geometry: 'primitive: cone; radiusBottom: ' + (0.09 + (gi % 3) * 0.03) + '; radiusTop: 0.005; height: ' + gh + '; segmentsRadial: 5',
+          geometry: PX ? 'primitive: box; width: ' + (0.14 + (gi % 3) * 0.04) + '; depth: 0.06; height: ' + gh : 'primitive: cone; radiusBottom: ' + (0.09 + (gi % 3) * 0.03) + '; radiusTop: 0.005; height: ' + gh + '; segmentsRadial: 5',
           position: (Math.sin(ga) * gr).toFixed(2) + ' ' + (gh / 2) + ' ' + (Math.cos(ga) * gr).toFixed(2),
           rotation: ((gi % 5) * 4 - 8) + ' ' + (gi * 37 % 360) + ' ' + ((gi % 4) * 5 - 7),
           material: 'color: ' + greens[gi % 4] + '; roughness: 0.9; flatShading: true'
         });
       }
       var flower = mk(meadow, { position: '-3.4 0 -3.6' });
-      mk(flower, { geometry: 'primitive: cylinder; radius: 0.07; height: 3.2; segmentsRadial: 6', position: '0 1.6 0', material: 'color: #4f8f3a; flatShading: true' });
+      mk(flower, { geometry: PX ? 'primitive: box; width: 0.13; height: 3.2; depth: 0.13' : 'primitive: cylinder; radius: 0.07; height: 3.2; segmentsRadial: 6', position: '0 1.6 0', material: 'color: #4f8f3a; flatShading: true' });
       for (var pi = 0; pi < 6; pi++) {
-        mk(flower, { geometry: 'primitive: sphere; radius: 0.45; segmentsWidth: 8; segmentsHeight: 6', scale: '1 0.25 0.55',
+        mk(flower, { geometry: PX ? 'primitive: box; width: 0.9; height: 0.9; depth: 0.9' : 'primitive: sphere; radius: 0.45; segmentsWidth: 8; segmentsHeight: 6', scale: '1 0.25 0.55',
           position: (Math.cos(pi / 6 * Math.PI * 2) * 0.5).toFixed(2) + ' 3.25 ' + (Math.sin(pi / 6 * Math.PI * 2) * 0.5).toFixed(2),
           rotation: '0 ' + (-pi * 60) + ' 0', material: 'color: #f7f2f8; flatShading: true' });
       }
-      mk(flower, { geometry: 'primitive: sphere; radius: 0.28; segmentsWidth: 10; segmentsHeight: 8', position: '0 3.3 0', material: 'color: #f2c12e; flatShading: true' });
+      mk(flower, { geometry: PX ? 'primitive: box; width: 0.5; height: 0.3; depth: 0.5' : 'primitive: sphere; radius: 0.28; segmentsWidth: 10; segmentsHeight: 8', position: '0 3.3 0', material: 'color: #f2c12e; flatShading: true' });
       mk(meadow, { geometry: 'primitive: dodecahedron; radius: 0.9', position: '3.6 0.5 -3.2', scale: '1.3 0.7 1', material: 'color: #8d8a82; roughness: 1; flatShading: true' });
       mk(meadow, { geometry: 'primitive: dodecahedron; radius: 0.5', position: '2.6 0.25 2.8', material: 'color: #9a968c; roughness: 1; flatShading: true' });
-      mk(meadow, { geometry: 'primitive: sphere; radius: 0.9; segmentsWidth: 10; segmentsHeight: 6', position: '-3.6 0.05 1.8', scale: '1.6 0.12 0.8', rotation: '0 30 0', material: 'color: #5d9c3c; flatShading: true' });
+      mk(meadow, { geometry: PX ? 'primitive: box; width: 1.8; height: 1; depth: 1.8' : 'primitive: sphere; radius: 0.9; segmentsWidth: 10; segmentsHeight: 6', position: '-3.6 0.05 1.8', scale: '1.6 0.12 0.8', rotation: '0 30 0', material: 'color: #5d9c3c; flatShading: true' });
+
+      // 戶外（操場、公園）：點陣版在遠處種一圈方塊樹，前面留空給模型
+      var nat = this.natureProps = mk(env, { visible: false });
+      if (PX) {
+        for (var ti = 0; ti < 14; ti++) {
+          var ta = ti / 14 * Math.PI * 2 + 0.2, tr = 7.5 + (ti * 5 % 3) * 1.2;
+          if (Math.cos(ta) < -0.75) continue;   // 正前方不種
+          var th = 1.6 + (ti * 7 % 4) * 0.35, tree = mk(nat, { position: (Math.sin(ta) * tr).toFixed(2) + ' 0 ' + (Math.cos(ta) * tr).toFixed(2), rotation: '0 ' + (ti * 29 % 90) + ' 0' });
+          mk(tree, { geometry: 'primitive: box; width: 0.35; depth: 0.35; height: ' + th, position: '0 ' + th / 2 + ' 0', material: PXM('px-bark', '1 3') });
+          var ls = 1.5 + (ti % 3) * 0.35;
+          mk(tree, { geometry: 'primitive: box; width: ' + ls + '; depth: ' + ls + '; height: ' + (ls * 0.8), position: '0 ' + (th + ls * 0.35) + ' 0', material: PXM('px-leaf', '2 2') });
+          mk(tree, { geometry: 'primitive: box; width: ' + (ls * 0.6) + '; depth: ' + (ls * 0.6) + '; height: ' + (ls * 0.5), position: '0 ' + (th + ls * 0.95) + ' 0', material: PXM('px-leaf', '1 1') });
+        }
+      }
 
       // 傳送門大廳的平台（首頁用）
       var hub = this.hubEnv = mk(env, { visible: false });
-      mk(hub, { geometry: 'primitive: circle; radius: 4; segments: 48', rotation: '-90 0 0', material: withNormal(tex('station-floor', '4 4', { roughness: 0.6, metalness: 0.2, color: '#b8c0cc' }), 'station-floor-n') });
-      mk(hub, { geometry: 'primitive: torus; radius: 4; radiusTubular: 0.04; segmentsTubular: 64; segmentsRadial: 6', rotation: '90 0 0', position: '0 0.02 0', material: 'shader: flat; color: #6fd3ff' });
-      mk(hub, { geometry: 'primitive: ring; radiusInner: 0.55; radiusOuter: 0.62; segmentsTheta: 48', rotation: '-90 0 0', position: '0 0.012 0', material: 'shader: flat; color: #6fd3ff' });
+      mk(hub, { geometry: 'primitive: circle; radius: 4; segments: ' + S(48, 16), rotation: '-90 0 0', material: PX ? PXM('px-floor', '4 4', { color: '#c8d0dc' }) : withNormal(tex('station-floor', '4 4', { roughness: 0.6, metalness: 0.2, color: '#b8c0cc' }), 'station-floor-n') });
+      mk(hub, { geometry: 'primitive: torus; radius: 4; radiusTubular: ' + S(0.04, 0.06) + '; segmentsTubular: ' + S(64, 16) + '; segmentsRadial: ' + S(6, 4), rotation: '90 0 0', position: '0 0.02 0', material: 'shader: flat; color: #6fd3ff' });
+      mk(hub, { geometry: 'primitive: ring; radiusInner: 0.55; radiusOuter: 0.62; segmentsTheta: ' + S(48, 8), rotation: '-90 0 0', position: '0 0.012 0', material: 'shader: flat; color: #6fd3ff' });
       for (var h = 0; h < 8; h++) {   // 平台邊緣的燈柱
         var ha = (h / 8) * Math.PI * 2 + Math.PI / 8;
         var hx = (Math.sin(ha) * 3.8).toFixed(2), hz = (Math.cos(ha) * 3.8).toFixed(2);
-        mk(hub, { geometry: 'primitive: cylinder; radius: 0.05; height: 1.1; segmentsRadial: 8', position: hx + ' 0.55 ' + hz, material: HUB_METAL });
-        mk(hub, { geometry: 'primitive: sphere; radius: 0.08; segmentsWidth: 10; segmentsHeight: 8', position: hx + ' 1.15 ' + hz, material: 'shader: flat; color: #bfefff' });
+        mk(hub, { geometry: PX ? 'primitive: box; width: 0.1; height: 1.1; depth: 0.1' : 'primitive: cylinder; radius: 0.05; height: 1.1; segmentsRadial: 8', position: hx + ' 0.55 ' + hz, material: PX ? METAL : HUB_METAL });
+        mk(hub, { geometry: PX ? 'primitive: box; width: 0.16; height: 0.16; depth: 0.16' : 'primitive: sphere; radius: 0.08; segmentsWidth: 10; segmentsHeight: 8', position: hx + ' 1.15 ' + hz, material: 'shader: flat; color: #bfefff' });
       }
 
       // 淡出淡入用的黑幕，貼在眼前
@@ -293,8 +318,8 @@
       var t = THEME[name] || THEME.space;
       this.hubEnv.setAttribute('visible', false);
       this.themeName = THEME[name] ? name : 'space';
-      // 點陣版只有太空站用方塊感的平面著色，其他場景維持原本的樣子
-      function fs(m) { if (PX && typeof m === 'object') { m.flatShading = (t === THEME.space); if (t === THEME.space) m.normalMap = ''; } return m; }
+      // 點陣版：每個場景都用方塊感的平面著色，也清掉上一個場景留下的凹凸貼圖
+      function fs(m) { if (PX && typeof m === 'object') { m.flatShading = true; m.normalMap = ''; } return m; }
       if (t.wall) { this.wall.setAttribute('material', fs(t.wall())); this.ceiling.setAttribute('material', fs(t.ceiling())); }
       this.floor.setAttribute('material', fs(t.floor()));
       this.setLight(t.light || DEFAULT_LIGHT);
@@ -330,6 +355,7 @@
       this.outerProps.setAttribute('visible', on && t.props === 'outer');
       this.meadowProps.setAttribute('visible', on && t.props === 'meadow');
       this.labProps.setAttribute('visible', on && t.props === 'lab');
+      this.natureProps.setAttribute('visible', on && t.props === 'nature');
       this.floor.setAttribute('visible', on && !t.noFloor);
       this.ring.setAttribute('visible', on && !t.noFloor);
       this.lamps.forEach(function (l) { l.setAttribute('visible', walls); });

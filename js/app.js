@@ -7,7 +7,7 @@
   var Core = window.VRCore;
   var CFG = window.VR_CONFIG || {};
   // 版本號：每次更新都改，首頁和檢查頁會顯示，看得出頭盔有沒有載到最新版
-  var BUILD = '第 21 版（12/29）' + (window.VRPixel && window.VRPixel.on ? '・點陣試看版' : '');
+  var BUILD = '第 22 版（12/29）' + (window.VRPixel && window.VRPixel.on ? '・點陣試看版' : '');
   var COLORS = {
     btn: '#2d5fd1', hover: '#4f8cff', card: '#26325a', good: '#1f9d63', bad: '#c0392b',
     picked: '#8e5bd6', accent: '#e0a526', dim: '#3a4363'
@@ -183,8 +183,14 @@
     challenge: { label: '闖關區', color: '#ff9a3c', dark: '#6a3510', note: '解謎闖關，看你多快破關' }
   };
   var THEME_PREVIEW = { space: 'images/tex/window-space.jpg', lab: 'images/tex/lab-wall.jpg', nature: 'images/tex/grass.jpg', outer: 'images/tex/window-space.jpg', meadow: 'images/tex/grass.jpg' };
+  // 點陣版的傳送門用程式畫的像素圖當預覽
+  var PX = !!(window.VRPixel && window.VRPixel.on);
+  var PX_PREVIEW = { space: '#px-window', lab: '#px-labwall', nature: '#px-grass', outer: '#px-window', meadow: '#px-grass' };
+  function srcOf(img) { return img.charAt(0) === '#' ? img : 'url(' + img + ')'; }
+  function seg(smooth, blocky) { return PX ? blocky : smooth; }
   function portalImage(m) {
     if (m.portal) return m.portal;
+    if (PX && !m.stages.some(function (st) { return st.pano; })) return PX_PREVIEW[m.theme] || PX_PREVIEW.space;
     for (var i = 0; i < m.stages.length; i++) if (m.stages[i].pano) return m.stages[i].pano;
     return THEME_PREVIEW[m.theme] || THEME_PREVIEW.space;
   }
@@ -232,12 +238,14 @@
       var deg = (i - (shown.length - 1) / 2) * PORTAL_GAP, a = deg * Math.PI / 180;
       var g = el(ui, { position: (Math.sin(a) * PORTAL_R).toFixed(3) + ' 0 ' + (-Math.cos(a) * PORTAL_R).toFixed(3), rotation: '0 ' + (-deg) + ' 0' });
       var gate = el(g, { position: '0 1.25 0' });
-      el(gate, { geometry: 'primitive: ring; radiusInner: 0.5; radiusOuter: 0.62; segmentsTheta: 48', position: '0 0 -0.02', material: 'shader: flat; transparent: true; opacity: 0.55; color: ' + zone.color });
-      el(gate, { geometry: 'primitive: circle; radius: 0.5; segments: 40', material: 'shader: flat; src: url(' + portalImage(m) + ')' });
-      var swirl = el(gate, { geometry: 'primitive: circle; radius: 0.5; segments: 40', position: '0 0 0.01', spin: { speed: 0.6 },
+      el(gate, { geometry: 'primitive: ring; radiusInner: 0.5; radiusOuter: 0.62; segmentsTheta: ' + seg(48, 8), rotation: '0 0 ' + seg(0, 22.5), position: '0 0 -0.02', material: 'shader: flat; transparent: true; opacity: 0.55; color: ' + zone.color });
+      el(gate, { geometry: 'primitive: circle; radius: 0.5; segments: ' + seg(40, 8), rotation: '0 0 ' + seg(0, 22.5), material: 'shader: flat; src: ' + srcOf(portalImage(m)) });
+      var swirl = el(gate, { geometry: 'primitive: circle; radius: 0.5; segments: ' + seg(40, 8), position: '0 0 0.01', spin: { speed: 0.6 },
         material: 'shader: flat; transparent: true; opacity: 0.55; depthWrite: false; src: url(images/tex/portal-swirl.png); color: ' + zone.color });
-      el(gate, { geometry: 'primitive: torus; radius: 0.53; radiusTubular: 0.045; segmentsTubular: 48; segmentsRadial: 8', position: '0 0 0.02', material: 'color: #c9d1dc; metalness: 0.5; roughness: 0.4; src: url(images/tex/metal.jpg)' });
-      el(g, { geometry: 'primitive: cylinder; radius: 0.62; height: 0.06; segmentsRadial: 32', position: '0 0.03 0', material: 'color: #3a4252; metalness: 0.4; roughness: 0.5; src: url(images/tex/metal.jpg)' });
+      el(gate, { geometry: 'primitive: torus; radius: 0.53; radiusTubular: ' + seg(0.045, 0.06) + '; segmentsTubular: ' + seg(48, 8) + '; segmentsRadial: ' + seg(8, 4), position: '0 0 0.02', rotation: '0 0 ' + seg(0, 22.5),
+        material: PX ? 'color: #c9d1dc; roughness: 0.9; flatShading: true; src: #px-metal' : 'color: #c9d1dc; metalness: 0.5; roughness: 0.4; src: url(images/tex/metal.jpg)' });
+      el(g, { geometry: 'primitive: cylinder; radius: 0.62; height: 0.06; segmentsRadial: ' + seg(32, 8), position: '0 0.03 0',
+        material: PX ? 'color: #5a6478; roughness: 0.9; flatShading: true; src: #px-metal' : 'color: #3a4252; metalness: 0.4; roughness: 0.5; src: url(images/tex/metal.jpg)' });
       var meta = [m.subject, m.grade].filter(Boolean).join('・');
       var label = button(g, '0 0.47 0.05', m.title + '\n' + (meta ? meta + '・' : '') + (m.draw ? m.stages.filter(function (st) { return !st.pool; }).length + m.draw : m.stages.length) + (m.mode === 'learn' ? ' 頁' : ' 關'),
         { width: 0.98, height: 0.26, fontSize: 34, bold: false, bg: zone.dark, border: zone.color },

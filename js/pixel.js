@@ -66,6 +66,57 @@
       noise(px, 1, 1, 14, 14, '#aab0b9', 0.1, r);
       rivet(px, 1, 1, '#6b727d', '#ffffff'); rivet(px, 13, 13, '#6b727d', '#ffffff');
     }],
+    // 實驗室的牆：上面米白色牆面、中間一條藍線、下面淺綠色的磁磚
+    'px-labwall': [32, 32, function (px) {
+      var r = rng(13);
+      px(0, 0, '#eee8d8', 32, 17);
+      noise(px, 0, 0, 32, 17, '#e4ddca', 0.18, r);
+      px(0, 17, '#3f6fb0', 32, 2); px(0, 19, '#2c4f82', 32, 1);
+      for (var y = 0; y < 3; y++) for (var x = 0; x < 4; x++) plate(px, x * 8, 20 + y * 4, 8, 4, '#bfe0d2', '#e1f2ea', '#8fb8a6');
+      px(0, 31, '#6f8f82', 32, 1);
+      px(31, 0, '#ddd5c0', 1, 17);   // 牆板的接縫
+    }],
+    // 實驗室天花板：白色格子板
+    'px-labceil': [32, 32, function (px) {
+      var r = rng(17);
+      for (var y = 0; y < 2; y++) for (var x = 0; x < 2; x++) plate(px, x * 16, y * 16, 16, 16, '#f2f2ee', '#ffffff', '#c9c9c2');
+      noise(px, 0, 0, 32, 32, '#e6e6e0', 0.1, r);
+    }],
+    // 木頭地板：一條一條的木板
+    'px-wood': [32, 32, function (px) {
+      var r = rng(19), C = ['#b9824a', '#a8743f', '#c48f55', '#ad7a44'];
+      for (var y = 0; y < 4; y++) {
+        px(0, y * 8, C[y], 32, 8);
+        px(0, y * 8, '#d6a56c', 32, 1); px(0, y * 8 + 7, '#7a4f26', 32, 1);
+        var cut = (y * 11 + 5) % 32; px(cut, y * 8, '#7a4f26', 1, 8);
+        for (var k = 0; k < 10; k++) px(Math.floor(r() * 32), y * 8 + 2 + Math.floor(r() * 4), '#94612f', 2 + Math.floor(r() * 3), 1);
+      }
+    }],
+    // 草地：兩三種綠色，零星的小花
+    'px-grass': [32, 32, function (px) {
+      var r = rng(23);
+      px(0, 0, '#5a9c3e', 32, 32);
+      noise(px, 0, 0, 32, 32, '#4c8a34', 0.28, r);
+      noise(px, 0, 0, 32, 32, '#6db24a', 0.18, r);
+      for (var k = 0; k < 14; k++) { var x = Math.floor(r() * 31), y = Math.floor(r() * 30); px(x, y, '#3f7a2c'); px(x, y + 1, '#3f7a2c'); }
+      [[5, 7, '#f7f2f8'], [20, 4, '#f2c12e'], [26, 22, '#f7f2f8'], [11, 25, '#e8708a']].forEach(function (f) {
+        px(f[0], f[1], f[2]); px(f[0] - 1, f[1] + 1, f[2]); px(f[0] + 1, f[1] + 1, f[2]); px(f[0], f[1] + 2, f[2]); px(f[0], f[1] + 1, '#f2c12e');
+      });
+    }],
+    // 樹葉：給方塊樹用
+    'px-leaf': [16, 16, function (px) {
+      var r = rng(29);
+      px(0, 0, '#3f8a3a', 16, 16);
+      noise(px, 0, 0, 16, 16, '#2f6e2c', 0.3, r);
+      noise(px, 0, 0, 16, 16, '#5aa64a', 0.2, r);
+    }],
+    // 樹幹
+    'px-bark': [16, 16, function (px) {
+      var r = rng(31);
+      px(0, 0, '#7a5232', 16, 16);
+      for (var x = 0; x < 16; x += 4) px(x, 0, '#5e3d24', 1, 16);
+      noise(px, 0, 0, 16, 16, '#8c6140', 0.15, r);
+    }],
     // 舷窗外：星空和一顆藍色星球
     'px-window': [32, 32, function (px) {
       var r = rng(21);
@@ -99,7 +150,7 @@
     if (scene) scene.addEventListener('materialtextureloaded', function (e) { sharp(e.detail && e.detail.texture); });
     // 保險：每兩秒再檢查一次場景裡的點陣貼圖（有些貼圖不會發出載入事件）
     setInterval(function () {
-      var env = document.getElementById('env');
+      var env = document.getElementById('world');
       if (!env || !env.object3D || !env.object3D.traverse) return;
       env.object3D.traverse(function (o) {
         var m = o.material; if (!m) return;
