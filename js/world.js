@@ -50,6 +50,12 @@
 
   // 材質都在 images/tex/，來源和授權寫在 README 的「素材來源」
   var TEX = 'images/tex/';
+  // 點陣風格試看版（網址加 ?style=pixel）：太空站改用程式畫的像素貼圖和方塊造型
+  var PX = !!(window.VRPixel && window.VRPixel.on);
+  function PXM(id, rep, extra) { return window.VRPixel.mat(id, rep, extra); }
+  function S(smooth, blocky) { return PX ? blocky : smooth; }
+  // 金屬：點陣版用像素金屬，color 照樣可以染色
+  function metal(rep, extra) { return PX ? PXM('px-metal', rep, extra) : tex('metal', rep, extra); }
   function tex(name, rep, extra) {
     var m = { src: 'url(' + TEX + name + '.jpg)', repeat: rep, color: '#ffffff', roughness: 0.85, metalness: 0 };
     if (extra) Object.keys(extra).forEach(function (k) { m[k] = extra[k]; });
@@ -60,7 +66,12 @@
     return m;
   }
   var THEME = {
-    space: {
+    space: PX ? {
+      walls: true, props: 'space',
+      wall: function () { return PXM('px-wall', '10 2', { side: 'back' }); },
+      ceiling: function () { return PXM('px-ceil', '4 4'); },
+      floor: function () { return PXM('px-floor', '8 8'); }
+    } : {
       walls: true, props: 'space',
       wall: function () { return withNormal(tex('station-wall', '9 2', { side: 'back' }), 'station-wall-n'); },
       ceiling: function () { return tex('station-wall', '3 3'); },
@@ -115,22 +126,24 @@
       this.comfort = !!(opts && opts.comfort);
       this.tw = scene.systems.tween;
       this.env = document.getElementById('env');
+      if (PX) window.VRPixel.ensure();
       this.clues = document.getElementById('clues');
       this.ambient = document.getElementById('ambient');
       var env = this.env, self = this;
 
       // 艙房：前面留一個門口。牆、地板、天花板都用真實材質
-      this.floor = mk(env, { geometry: 'primitive: circle; radius: 8; segments: 48', rotation: '-90 0 0', material: THEME.space.floor() });
+      this.floor = mk(env, { geometry: 'primitive: circle; radius: 8; segments: ' + S(48, 16), rotation: '-90 0 0', material: THEME.space.floor() });
       this.ring = mk(env, { geometry: 'primitive: ring; radiusInner: 1.1; radiusOuter: 1.16', rotation: '-90 0 0', position: '0 0.01 0', material: 'shader: flat; color: #3d7bff' });
       this.wall = mk(env, {
-        geometry: 'primitive: cylinder; radius: ' + ROOM_R + '; height: ' + ROOM_H + '; openEnded: true; thetaStart: 195; thetaLength: 330; segmentsRadial: 48',
+        geometry: 'primitive: cylinder; radius: ' + ROOM_R + '; height: ' + ROOM_H + '; openEnded: true; thetaStart: 195; thetaLength: 330; segmentsRadial: ' + S(48, 15),
         position: '0 ' + ROOM_H / 2 + ' 0', material: THEME.space.wall()
       });
-      this.ceiling = mk(env, { geometry: 'primitive: circle; radius: ' + ROOM_R + '; segments: 48', rotation: '90 0 0', position: '0 ' + ROOM_H + ' 0', material: THEME.space.ceiling() });
-      var METAL = tex('metal', '1 1', { roughness: 0.45, metalness: 0.5 });
-      this.trimTop = mk(env, { geometry: 'primitive: torus; radius: ' + (ROOM_R - 0.05) + '; radiusTubular: 0.03; segmentsTubular: 64', rotation: '90 0 0', position: '0 2.45 0', material: METAL });
+      this.ceiling = mk(env, { geometry: 'primitive: circle; radius: ' + ROOM_R + '; segments: ' + S(48, 16), rotation: '90 0 0', position: '0 ' + ROOM_H + ' 0', material: THEME.space.ceiling() });
+      var METAL = metal('1 1', PX ? null : { roughness: 0.45, metalness: 0.5 });
+      var HUB_METAL = tex('metal', '1 1', { roughness: 0.45, metalness: 0.5 });
+      this.trimTop = mk(env, { geometry: 'primitive: torus; radius: ' + (ROOM_R - 0.05) + '; radiusTubular: ' + S(0.03, 0.04) + '; segmentsTubular: ' + S(64, 16) + '; segmentsRadial: ' + S(36, 4) + '', rotation: '90 0 0', position: '0 2.45 0', material: METAL });
       // 牆腳的燈條，顏色跟著每一關變
-      this.led = mk(env, { geometry: 'primitive: torus; radius: ' + (ROOM_R - 0.04) + '; radiusTubular: 0.015; segmentsTubular: 64; segmentsRadial: 4', rotation: '90 0 0', position: '0 0.12 0', material: 'shader: flat; color: #3d7bff' });
+      this.led = mk(env, { geometry: 'primitive: torus; radius: ' + (ROOM_R - 0.04) + '; radiusTubular: ' + S(0.015, 0.025) + '; segmentsTubular: ' + S(64, 16) + '; segmentsRadial: 4', rotation: '90 0 0', position: '0 0.12 0', material: 'shader: flat; color: #3d7bff' });
       // 天花板的平板燈
       this.ceilLights = mk(env, {});
       [[0, -1.2], [-1.2, 0.6], [1.2, 0.6]].forEach(function (p) {
@@ -145,11 +158,11 @@
         mk(sp, { geometry: 'primitive: box; width: 0.12; height: ' + ROOM_H + '; depth: 0.06', position: at(a, ROOM_R - 0.05, ROOM_H / 2), rotation: '0 ' + a + ' 0', material: METAL });
       });
       [-90, -60, 60, 90].forEach(function (a) {
-        mk(sp, { geometry: 'primitive: cylinder; radius: 0.022; height: 0.6; segmentsRadial: 8', position: at(a, ROOM_R - 0.16, 1.05), rotation: '0 ' + a + ' 90', material: 'color: #c9a23a; roughness: 0.5' });
+        mk(sp, { geometry: PX ? 'primitive: box; width: 0.05; height: 0.6; depth: 0.05' : 'primitive: cylinder; radius: 0.022; height: 0.6; segmentsRadial: 8', position: at(a, ROOM_R - 0.16, 1.05), rotation: '0 ' + a + ' 90', material: PX ? PXM('px-metal', '1 3', { color: '#e0b43a' }) : 'color: #c9a23a; roughness: 0.5' });
       });
       [-30, 30].forEach(function (a, i) {
         var rack = mk(sp, { position: at(a, ROOM_R - 0.22, 0.95), rotation: '0 ' + (a + 180) + ' 0' });
-        mk(rack, { geometry: 'primitive: box; width: 0.95; height: 1.9; depth: 0.32', material: tex('metal', '1 2', { color: '#d9dde3', roughness: 0.6, metalness: 0.3 }) });
+        mk(rack, { geometry: 'primitive: box; width: 0.95; height: 1.9; depth: 0.32', material: metal('1 2', PX ? { color: '#d9dde3' } : { color: '#d9dde3', roughness: 0.6, metalness: 0.3 }) });
         mk(rack, { position: '0 0.45 0.165', 'ui-panel': { text: i ? '生命維持\n氧氣 21%\n二氧化碳 正常' : '電力系統\n太陽能板 充電中\n電池 68%', width: 0.7, height: 0.42, fontSize: 30, bg: '#06140f', color: '#7dffb0', border: '#2a3a33' } });
         for (var k = 0; k < 5; k++) {
           mk(rack, { geometry: 'primitive: box; width: 0.05; height: 0.03; depth: 0.01', position: (-0.3 + k * 0.15) + ' -0.05 0.165', material: 'shader: flat; color: ' + ['#39ff88', '#39ff88', '#ffcc33', '#39ff88', '#4fb3ff'][k] });
@@ -158,8 +171,8 @@
           mk(rack, { geometry: 'primitive: box; width: 0.7; height: 0.025; depth: 0.01', position: '0 ' + (-0.35 - v * 0.08) + ' 0.165', material: 'color: #555b66' });
         }
       });
-      mk(sp, { geometry: 'primitive: circle; radius: 0.45; segments: 40', position: '0 1.6 ' + (ROOM_R - 0.1), rotation: '0 180 0', material: 'shader: flat; src: url(' + TEX + 'window-space.jpg)' });
-      mk(sp, { geometry: 'primitive: torus; radius: 0.47; radiusTubular: 0.06; segmentsTubular: 40; segmentsRadial: 8', position: '0 1.6 ' + (ROOM_R - 0.12), material: METAL });
+      mk(sp, { geometry: 'primitive: circle; radius: 0.45; segments: ' + S(40, 8), position: '0 1.6 ' + (ROOM_R - 0.1), rotation: '0 180 ' + S(0, 22.5), material: PX ? 'shader: flat; src: #px-window' : 'shader: flat; src: url(' + TEX + 'window-space.jpg)' });
+      mk(sp, { geometry: 'primitive: torus; radius: 0.47; radiusTubular: 0.06; segmentsTubular: ' + S(40, 8) + '; segmentsRadial: ' + S(8, 4), rotation: '0 0 ' + S(0, 22.5), position: '0 1.6 ' + (ROOM_R - 0.12), material: METAL });
 
       // 實驗室的擺設：後面的白板
       var lab = this.labProps = mk(env, { visible: false });
@@ -173,7 +186,7 @@
         var x = Math.sin(a) * (ROOM_R - 0.08), z = Math.cos(a) * (ROOM_R - 0.08);
         if (z < -2.8 && Math.abs(x) < 1.2) continue; // 門口不放燈
         this.lamps.push(mk(env, {
-          geometry: 'primitive: sphere; radius: 0.06; segmentsWidth: 12; segmentsHeight: 8',
+          geometry: PX ? 'primitive: box; width: 0.1; height: 0.1; depth: 0.1' : 'primitive: sphere; radius: 0.06; segmentsWidth: 12; segmentsHeight: 8',
           position: x.toFixed(2) + ' 2.72 ' + z.toFixed(2),
           material: 'shader: flat; color: #333a52'
         }));
@@ -181,13 +194,13 @@
 
       // 會轉的機器（右邊牆上的齒輪）
       var gear = mk(env, { position: '2.95 1.25 -1.0', rotation: '0 -70 0' });
-      mk(gear, { geometry: 'primitive: cylinder; radius: 0.42; height: 0.04', rotation: '90 0 0', material: tex('metal', '1 1', { color: '#6d7480', metalness: 0.5, roughness: 0.5 }) });
+      mk(gear, { geometry: 'primitive: cylinder; radius: 0.42; height: 0.04; segmentsRadial: ' + S(36, 8), rotation: '90 0 0', material: metal('1 1', PX ? { color: '#6d7480' } : { color: '#6d7480', metalness: 0.5, roughness: 0.5 }) });
       var rotor = mk(gear, { position: '0 0 0.05' });
-      mk(rotor, { geometry: 'primitive: torus; radius: 0.3; radiusTubular: 0.04', material: METAL });
+      mk(rotor, { geometry: 'primitive: torus; radius: 0.3; radiusTubular: 0.04; segmentsTubular: ' + S(32, 8) + '; segmentsRadial: ' + S(36, 4), material: METAL });
       for (var k2 = 0; k2 < 4; k2++) {
         mk(rotor, { geometry: 'primitive: box; width: 0.58; height: 0.05; depth: 0.03', rotation: '0 0 ' + (k2 * 45), material: METAL });
       }
-      this.gearLight = mk(gear, { geometry: 'primitive: circle; radius: 0.06', position: '0 0 0.08', material: 'shader: flat; color: #5a2020' });
+      this.gearLight = mk(gear, { geometry: PX ? 'primitive: plane; width: 0.1; height: 0.1' : 'primitive: circle; radius: 0.06', position: '0 0 0.08', material: 'shader: flat; color: #5a2020' });
       rotor.addEventListener('loaded', function () { self.spinner = { obj: rotor.object3D, on: false, speed: 2.2 }; self.tw.spinners.push(self.spinner); });
 
       // 艙門（兩片）和門框
@@ -195,26 +208,26 @@
         self.doors.push(mk(env, {
           geometry: 'primitive: box; width: 0.92; height: 2.3; depth: 0.08',
           position: (side * 0.46) + ' 1.15 -3.05',
-          material: tex('metal', '1 2', { color: '#c2c8d0', metalness: 0.5, roughness: 0.45 })
+          material: metal('1 2', PX ? { color: '#c2c8d0' } : { color: '#c2c8d0', metalness: 0.5, roughness: 0.45 })
         }));
       });
       this.doorFrame = mk(env, {});
       [[-0.95, 1.2, 0.1, 2.4], [0.95, 1.2, 0.1, 2.4], [0, 2.38, 2.0, 0.1]].forEach(function (f) {
-        mk(self.doorFrame, { geometry: 'primitive: box; width: ' + f[2] + '; height: ' + f[3] + '; depth: 0.14', position: f[0] + ' ' + f[1] + ' -3.08', material: tex('metal', '1 1', { color: '#e0c24a', roughness: 0.6 }) });
+        mk(self.doorFrame, { geometry: 'primitive: box; width: ' + f[2] + '; height: ' + f[3] + '; depth: 0.14', position: f[0] + ' ' + f[1] + ' -3.08', material: metal('1 1', PX ? { color: '#e0c24a' } : { color: '#e0c24a', roughness: 0.6 }) });
       });
       this.doorSign = mk(env, { position: '0 2.6 -3.0', 'ui-panel': { text: '', width: 1.2, height: 0.16, fontSize: 30, bg: '#0d1530' } });
 
       // 門外的走廊：一段有骨架的通道
       var cor = this.corridor = mk(env, {});
-      mk(cor, { geometry: 'primitive: cylinder; radius: 1.4; height: 6; openEnded: true; segmentsRadial: 32', rotation: '90 0 0', position: '0 1.2 -6.1', material: withNormal(tex('station-wall', '4 3', { side: 'back' }), 'station-wall-n') });
+      mk(cor, { geometry: 'primitive: cylinder; radius: 1.4; height: 6; openEnded: true; segmentsRadial: ' + S(32, 8), rotation: '90 0 0', position: '0 1.2 -6.1', material: PX ? PXM('px-wall', '4 3', { side: 'back' }) : withNormal(tex('station-wall', '4 3', { side: 'back' }), 'station-wall-n') });
       for (var r = 0; r < 4; r++) {
-        mk(cor, { geometry: 'primitive: torus; radius: 1.36; radiusTubular: 0.05; segmentsTubular: 32; segmentsRadial: 6', position: '0 1.2 ' + (-4.0 - r * 1.5), material: METAL });
+        mk(cor, { geometry: 'primitive: torus; radius: 1.36; radiusTubular: 0.05; segmentsTubular: ' + S(32, 8) + '; segmentsRadial: ' + S(6, 4) + '', position: '0 1.2 ' + (-4.0 - r * 1.5), material: METAL });
       }
       [-0.6, 0.6].forEach(function (x) {
         self.corLed = mk(cor, { geometry: 'primitive: box; width: 0.04; height: 0.02; depth: 6', position: x + ' 2.35 -6.1', material: 'shader: flat; color: #cfe2ff' });
       });
-      mk(cor, { geometry: 'primitive: plane; width: 1.5; height: 6', rotation: '-90 0 0', position: '0 0.02 -6.1', material: withNormal(tex('station-floor', '1.5 6', { roughness: 0.6, metalness: 0.2 }), 'station-floor-n') });
-      mk(cor, { geometry: 'primitive: circle; radius: 1.4; segments: 32', position: '0 1.2 -9.1', material: tex('metal', '2 2', { color: '#9aa1ab', metalness: 0.4 }) });
+      mk(cor, { geometry: 'primitive: plane; width: 1.5; height: 6', rotation: '-90 0 0', position: '0 0.02 -6.1', material: PX ? PXM('px-floor', '1.5 6') : withNormal(tex('station-floor', '1.5 6', { roughness: 0.6, metalness: 0.2 }), 'station-floor-n') });
+      mk(cor, { geometry: 'primitive: circle; radius: 1.4; segments: ' + S(32, 8), position: '0 1.2 -9.1', material: metal('2 2', PX ? { color: '#9aa1ab' } : { color: '#9aa1ab', metalness: 0.4 }) });
 
       // 外太空：遠方的太陽（光從右邊來）
       var outer = this.outerProps = mk(env, { visible: false });
@@ -257,7 +270,7 @@
       for (var h = 0; h < 8; h++) {   // 平台邊緣的燈柱
         var ha = (h / 8) * Math.PI * 2 + Math.PI / 8;
         var hx = (Math.sin(ha) * 3.8).toFixed(2), hz = (Math.cos(ha) * 3.8).toFixed(2);
-        mk(hub, { geometry: 'primitive: cylinder; radius: 0.05; height: 1.1; segmentsRadial: 8', position: hx + ' 0.55 ' + hz, material: METAL });
+        mk(hub, { geometry: 'primitive: cylinder; radius: 0.05; height: 1.1; segmentsRadial: 8', position: hx + ' 0.55 ' + hz, material: HUB_METAL });
         mk(hub, { geometry: 'primitive: sphere; radius: 0.08; segmentsWidth: 10; segmentsHeight: 8', position: hx + ' 1.15 ' + hz, material: 'shader: flat; color: #bfefff' });
       }
 
@@ -280,8 +293,10 @@
       var t = THEME[name] || THEME.space;
       this.hubEnv.setAttribute('visible', false);
       this.themeName = THEME[name] ? name : 'space';
-      if (t.wall) { this.wall.setAttribute('material', t.wall()); this.ceiling.setAttribute('material', t.ceiling()); }
-      this.floor.setAttribute('material', t.floor());
+      // 點陣版只有太空站用方塊感的平面著色，其他場景維持原本的樣子
+      function fs(m) { if (PX && typeof m === 'object') { m.flatShading = (t === THEME.space); if (t === THEME.space) m.normalMap = ''; } return m; }
+      if (t.wall) { this.wall.setAttribute('material', fs(t.wall())); this.ceiling.setAttribute('material', fs(t.ceiling())); }
+      this.floor.setAttribute('material', fs(t.floor()));
       this.setLight(t.light || DEFAULT_LIGHT);
       if (this.sunPivot) { this.sunPivot.setAttribute('rotation', '0 0 0'); this.sunPivot.setAttribute('visible', true); }
       this.showRoom(true);
