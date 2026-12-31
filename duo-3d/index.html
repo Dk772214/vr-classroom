@@ -115,6 +115,11 @@ select{min-height:40px;border-radius:10px;border:1px solid var(--line);backgroun
   </div>
 </div>
 
+<script>
+// 出錯時把訊息顯示在畫面上，方便回報
+addEventListener('error', e => { const el = document.getElementById('err'); if (el && !el.dataset.keep) el.textContent = '程式錯誤：' + (e.message || e); });
+addEventListener('unhandledrejection', e => { const el = document.getElementById('err'); if (el) el.textContent = '程式錯誤：' + (e.reason && e.reason.message || e.reason); });
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
@@ -133,7 +138,13 @@ function toast(t, ms = 2600) { const el = $('toast'); el.textContent = t; el.sty
 
 // ---------- three.js ----------
 const canvas = $('gl');
-const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+let renderer;
+try { renderer = new THREE.WebGLRenderer({canvas, antialias:true}); }
+catch (e) {
+  $('err').textContent = '這個瀏覽器沒辦法顯示 3D 畫面（WebGL 打不開）。請用 iPhone 的 Safari 打開。';
+  $('err').dataset.keep = '1'; $('go').hidden = $('demo').hidden = true;
+  throw e;
+}
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setClearColor(0x070b1c, 1);
 const scene = new THREE.Scene();
