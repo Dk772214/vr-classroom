@@ -510,11 +510,14 @@ async function startCamera() {
       vision = await import(src.base + src.bundle);
       files = await vision.FilesetResolver.forVisionTasks(src.base + src.wasm);
     } catch (e) { fails.push(src.name + ' 載入：' + (e.message || e)); continue; }
-    for (const d of ['GPU', 'CPU']) {
+    // 有些 Safari 不能在背景畫布上用 WebGL，所以也試試給它一般的畫布
+    for (const [d, own] of [['GPU', false], ['GPU', true], ['CPU', true], ['CPU', false]]) {
       try {
-        landmarker = await vision.FaceLandmarker.createFromOptions(files, {baseOptions:{modelAssetBuffer:model, delegate:d}, runningMode:'VIDEO', numFaces:1});
-        mpInfo = src.name + ' ' + d; break;
-      } catch (e) { fails.push(src.name + ' ' + d + '：' + (e.message || e)); }
+        const o = {baseOptions:{modelAssetBuffer:model, delegate:d}, runningMode:'VIDEO', numFaces:1};
+        if (own) o.canvas = document.createElement('canvas');
+        landmarker = await vision.FaceLandmarker.createFromOptions(files, o);
+        mpInfo = src.name + ' ' + d + (own ? ' 畫布' : ''); break;
+      } catch (e) { fails.push(src.name + ' ' + d + (own ? '畫布' : '') + '：' + String(e.message || e).slice(0, 160)); }
     }
     if (landmarker) break;
   }

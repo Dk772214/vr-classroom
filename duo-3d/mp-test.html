@@ -6,8 +6,8 @@ try{
   const r=await fetch(MODEL_URL);log('model HTTP '+r.status);const buf=new Uint8Array(await r.arrayBuffer());log('model bytes '+buf.length);
   const base=new URL('./mp/',location.href).href;const v=await import(base+'vision_bundle.mjs');log('bundle ok');
   const f=await v.FilesetResolver.forVisionTasks(base+'wasm');log('fileset '+JSON.stringify(f).slice(0,200));
-  for(const d of ['CPU','GPU']){try{const lm=await v.FaceLandmarker.createFromOptions(f,{baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'IMAGE',numFaces:1});log(d+' landmarker ok');
-    const c=document.createElement('canvas');c.width=64;c.height=64;const res=lm.detect(c);log(d+' detect ok faces='+res.faceLandmarks.length);}catch(e){log(d+' FAIL '+(e.message||e));}}
+  for(const [d,own] of [['GPU',false],['GPU',true],['CPU',true],['CPU',false]]){try{const opt={baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'IMAGE',numFaces:1};if(own)opt.canvas=document.createElement('canvas');const lm=await v.FaceLandmarker.createFromOptions(f,opt);log(d+(own?' canvas':'')+' landmarker ok');
+    const c=document.createElement('canvas');c.width=64;c.height=64;const res=lm.detect(c);log(d+(own?' canvas':'')+' detect ok faces='+res.faceLandmarks.length);}catch(e){log(d+(own?' canvas':'')+' FAIL '+String(e.message||e).slice(0,200));}}
 }catch(e){log('FAIL '+(e.message||e));}
-log('done');
+log(navigator.userAgent);log('done');
 </script></body></html>
