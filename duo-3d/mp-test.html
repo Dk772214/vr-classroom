@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8"><title>追蹤載入測試</title></head><body><pre id="o">測試中…</pre>
+<script type="module">
+const o=document.getElementById('o'),log=t=>o.textContent+='\n'+t;
+const MODEL_URL='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+try{
+  const r=await fetch(MODEL_URL);log('model HTTP '+r.status);const buf=new Uint8Array(await r.arrayBuffer());log('model bytes '+buf.length);
+  const base=new URL('./mp/',location.href).href;const v=await import(base+'vision_bundle.mjs');log('bundle ok');
+  const f=await v.FilesetResolver.forVisionTasks(base+'wasm');log('fileset '+JSON.stringify(f).slice(0,200));
+  for(const d of ['CPU','GPU']){try{const lm=await v.FaceLandmarker.createFromOptions(f,{baseOptions:{modelAssetBuffer:buf,delegate:d},runningMode:'IMAGE',numFaces:1});log(d+' landmarker ok');
+    const c=document.createElement('canvas');c.width=64;c.height=64;const res=lm.detect(c);log(d+' detect ok faces='+res.faceLandmarks.length);}catch(e){log(d+' FAIL '+(e.message||e));}}
+}catch(e){log('FAIL '+(e.message||e));}
+log('done');
+</script></body></html>
