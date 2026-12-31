@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>半折 3D 電路模型</title>
+<meta name="claude:search" content="給折疊手機半折時看的 3D 模型網頁。前鏡頭追蹤眼睛位置，上下兩半螢幕各自照視角重畫，讓電池、燈泡和小電路像立在折角裡。可以用手指轉動模型、點開關讓燈泡亮起來。類似全像投影、視差立體、頭部追蹤透視的效果。">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="半折3D">
+<meta name="theme-color" content="#070b1c">
+<style>
+:root{color-scheme:dark;--bg:#070b1c;--ink:#eef2ff;--dim:#9fb0d8;--acc:#ffd34d;--panel:#141b38;--line:#2b3a6e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",-apple-system,"PingFang TC",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas#gl{position:fixed;left:0;top:0;display:block;touch-action:none}
+button,select{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:rgba(20,27,56,.85);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);color:#1a1300;border-color:var(--acc);font-weight:700}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:8px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));pointer-events:none;transition:opacity .4s}
+#bar>*{pointer-events:auto}
+#bar.fade{opacity:.25}
+#chip{position:fixed;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:rgba(20,27,56,.85);border:1px solid var(--line);font-size:14px;white-space:nowrap;pointer-events:none;transition:opacity .4s}
+#chip.ok{opacity:.35}
+#chip.warn{background:#5a1f12;border-color:#c0392b;opacity:1}
+#intro,#set{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(5,8,20,.72);z-index:5}
+#intro[hidden],#set[hidden]{display:none}
+.card{width:min(560px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 18px 16px}
+.card h1{font-size:26px;line-height:1.15;margin:0 0 8px}
+.card h2{font-size:20px;margin:0 0 10px}
+.card p{margin:0 0 10px;color:var(--dim)}
+.card ol{margin:0 0 12px;padding-left:1.3em;color:var(--dim)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row button{flex:1 1 180px}
+#go{background:var(--acc);color:#1a1300;border-color:var(--acc);font-weight:700}
+#err{color:#ff9b8a;margin:8px 0 0;font-size:15px}
+label.f{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.6em;align-items:center;gap:8px;margin:6px 0;font-size:15px}
+label.f output{text-align:right;color:var(--dim);font-size:14px}
+label.c{display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+select{min-height:40px;border-radius:10px;border:1px solid var(--line);background:#0e1430;padding:0 8px;font-size:16px}
+.seg{display:flex;gap:6px;margin:4px 0 8px}
+.seg button{flex:1;min-height:40px}
+.note{font-size:13px;color:var(--dim);margin:6px 0 0}
+#hingeLine{position:fixed;z-index:6;pointer-events:none;border:0 dashed var(--acc)}
+#hingeLine[hidden]{display:none}
+#cam{position:fixed;right:8px;bottom:70px;width:140px;border-radius:10px;border:1px solid var(--line);transform:scaleX(-1);opacity:0;pointer-events:none}
+#cam.show{opacity:.9}
+#dot{position:fixed;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:#3df07a;pointer-events:none;display:none}
+#dbg{position:fixed;right:8px;bottom:50px;font-size:12px;color:var(--dim);pointer-events:none;display:none}
+#toast{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);background:rgba(20,27,56,.95);border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center;z-index:7}
+@media (prefers-reduced-motion:reduce){#bar,#chip,#toast{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<video id="cam" playsinline muted autoplay></video>
+<div id="dot"></div>
+<div id="dbg"></div>
+<div id="chip">還沒開始追蹤</div>
+<div id="hingeLine" hidden></div>
+<div id="toast"></div>
+
+<div id="bar">
+  <button id="mPrev" aria-label="上一個模型">◀</button>
+  <button id="mName">電路實驗台</button>
+  <button id="mNext" aria-label="下一個模型">▶</button>
+  <button id="bCal">置中校正</button>
+  <button id="bSet">設定</button>
+</div>
+
+<div id="intro">
+  <div class="card">
+    <h1>半折 3D 電路模型</h1>
+    <p>手機半開、像小筆電那樣放在桌上，眼睛離手機大約 30 到 40 公分。網頁會用前鏡頭看你的眼睛在哪，模型就像立在兩半螢幕的折角裡。</p>
+    <ol>
+      <li>按「開始」，允許使用相機。</li>
+      <li>頭左右上下慢慢移動，看模型的側面和上面。</li>
+      <li>一根手指拖曳可以轉模型，兩根手指捏合可以放大縮小，點開關可以讓燈泡亮。</li>
+    </ol>
+    <div class="row">
+      <button id="go">開始（用前鏡頭）</button>
+      <button id="demo">先不用鏡頭看看</button>
+    </div>
+    <p id="err"></p>
+    <p class="note">鏡頭畫面只在這支手機上分析，不會上傳。用 Safari 的「分享 &gt; 加入主畫面」開啟，畫面會更大，折線也比較準。</p>
+  </div>
+</div>
+
+<div id="set" hidden>
+  <div class="card">
+    <h2>設定</h2>
+    <div class="seg" role="group" aria-label="折法">
+      <button id="modeLap">筆電式（上下折）</button>
+      <button id="modeBook">書本式（左右折）</button>
+    </div>
+    <label class="f">折角<input id="sAngle" type="range" min="60" max="150" step="1"><output id="oAngle"></output></label>
+    <label class="f">折線位置<input id="sHinge" type="range" min="30" max="70" step="0.5"><output id="oHinge"></output></label>
+    <p class="note">黃色虛線要剛好壓在手機真正的折痕上，不準就拉「折線位置」。</p>
+    <label class="f">螢幕對角<input id="sDiag" type="range" min="5" max="9" step="0.1"><output id="oDiag"></output></label>
+    <label class="f">鏡頭在<select id="sCam"></select><span></span></label>
+    <label class="f">瞳距<input id="sIpd" type="range" min="4.8" max="7.2" step="0.1"><output id="oIpd"></output></label>
+    <label class="f">鏡頭視角<input id="sFov" type="range" min="45" max="100" step="1"><output id="oFov"></output></label>
+    <label class="c"><input id="sFlipX" type="checkbox">頭往右、畫面卻往反方向轉時打勾（左右反向）</label>
+    <label class="c"><input id="sFlipY" type="checkbox">頭往上、畫面卻往反方向轉時打勾（上下反向）</label>
+    <label class="c"><input id="sGrid" type="checkbox">顯示格線房間</label>
+    <label class="c"><input id="sPrev" type="checkbox">顯示鏡頭畫面（除錯用）</label>
+    <div class="row" style="margin-top:8px">
+      <button id="sReset">恢復預設</button>
+      <button id="sClose" class="on">完成</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+{
+const $ = id => document.getElementById(id);
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+
+// ---------- 設定（存在這支手機） ----------
+const DEF = {mode:'lap', angle:95, hinge:50, diag:7.6, cam:'0:0.5', ipd:6.0, fov:68, flipX:false, flipY:false, grid:true, prev:false, model:0, calX:0, calY:0};
+const S = Object.assign({}, DEF);
+try { Object.assign(S, JSON.parse(localStorage.getItem('duo3d') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('duo3d', JSON.stringify(S)); } catch (e) {} };
+
+function toast(t, ms = 2600) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.opacity = 0, ms); }
+
+// ---------- three.js ----------
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.setClearColor(0x070b1c, 1);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x1a2040, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-8, 20, 14); scene.add(sun);
+const cam3 = new THREE.PerspectiveCamera(); cam3.matrixAutoUpdate = false;
+const room = new THREE.Group(); scene.add(room);
+const stage = new THREE.Group(); scene.add(stage);     // 放模型的地方（在地板上）
+const spin = new THREE.Group(); stage.add(spin);       // 手指轉動
+const holder = new THREE.Group(); spin.add(holder);    // 縮放到適合螢幕
+let shadow;
+
+// ---------- 版面：兩半螢幕在空間裡的位置（公分） ----------
+const V = THREE.Vector3;
+let L = null;   // {W,H,k, panels:[{rx,ry,rw,rh, pa,pb,pc}], floorC, eye0}
+function layout() {
+  const W = innerWidth, H = innerHeight;
+  renderer.setSize(W, H);
+  const diagPx = Math.hypot(screen.width, screen.height) || Math.hypot(W, H);
+  const k = S.diag * 2.54 / diagPx;          // 每個 CSS 像素幾公分
+  const th = S.angle * Math.PI / 180, panels = [];
+  let floorC, eye0, wallH, floorW, floorD;
+  if (S.mode === 'lap') {
+    const yh = Math.round(H * S.hinge / 100), Wc = W * k, Ht = yh * k, Lb = (H - yh) * k;
+    const d = new V(0, Math.sin(th), Math.cos(th));
+    const a = new V(-Wc / 2, 0, 0);
+    panels.push({rx:0, ry:0, rw:W, rh:yh, pa:a.clone(), pb:new V(Wc / 2, 0, 0), pc:a.clone().addScaledVector(d, Ht)});
+    panels.push({rx:0, ry:yh, rw:W, rh:H - yh, pa:new V(-Wc / 2, 0, Lb), pb:new V(Wc / 2, 0, Lb), pc:new V(-Wc / 2, 0, 0)});
+    floorC = new V(0, 0, Lb * 0.45); floorW = Wc; floorD = Lb; wallH = Ht;
+    eye0 = new V(0, 22, 34);
+  } else {
+    const xh = Math.round(W * S.hinge / 100), Hc = H * k, wl = xh * k, wr = (W - xh) * k;
+    const uL = new V(-Math.sin(th / 2), 0, Math.cos(th / 2)), uR = new V(Math.sin(th / 2), 0, Math.cos(th / 2));
+    const pbL = new V(0, 0, 0), paL = uL.clone().multiplyScalar(wl);
+    panels.push({rx:0, ry:0, rw:xh, rh:H, pa:paL, pb:pbL, pc:paL.clone().setY(Hc)});
+    panels.push({rx:xh, ry:0, rw:W - xh, rh:H, pa:new V(0, 0, 0), pb:uR.clone().multiplyScalar(wr), pc:new V(0, Hc, 0)});
+    const reach = Math.min(wl, wr) * Math.cos(th / 2);
+    floorC = new V(0, 0, reach * 0.45); floorW = Math.min(wl, wr) * Math.sin(th / 2) * 1.2; floorD = reach; wallH = Hc;
+    eye0 = new V(0, Hc * 0.55, 34);
+  }
+  for (const p of panels) {
+    p.vr = p.pb.clone().sub(p.pa).normalize();
+    p.vu = p.pc.clone().sub(p.pa).normalize();
+    p.vn = new V().crossVectors(p.vr, p.vu).normalize();
+    p.wc = p.pb.distanceTo(p.pa); p.hc = p.pc.distanceTo(p.pa);
+  }
+  L = {W, H, k, panels, floorC, eye0, wallH, floorW, floorD};
+  stage.position.copy(floorC);
+  buildRoom(); fitModel(); placeHingeLine();
+}
+
+// 格線房間：地板和牆面上的淡線，讓眼睛比較容易感覺到深度
+function buildRoom() {
+  room.clear();
+  if (!S.grid) return;
+  const mat = new THREE.LineBasicMaterial({color:0x2c4a92, transparent:true, opacity:.55});
+  const edge = new THREE.LineBasicMaterial({color:0x5b7fd6});
+  for (const p of L.panels) {
+    const pts = [], step = 1.5;
+    for (let s = 0; s <= p.wc + 1e-6; s += step) { const a = p.pa.clone().addScaledVector(p.vr, s); pts.push(a, a.clone().addScaledVector(p.vu, p.hc)); }
+    for (let s = 0; s <= p.hc + 1e-6; s += step) { const a = p.pa.clone().addScaledVector(p.vu, s); pts.push(a, a.clone().addScaledVector(p.vr, p.wc)); }
+    // 往裡面推一點點，免得跟模型的影子打架
+    const off = p.vn.clone().multiplyScalar(-0.01);
+    room.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts.map(v => v.add(off))), mat));
+  }
+  // 折線
+  const q = L.panels[0];
+  const hingeA = S.mode === 'lap' ? q.pa : q.pb, hingeB = S.mode === 'lap' ? q.pb : q.pb.clone().addScaledVector(q.vu, q.hc);
+  room.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints([hingeA, hingeB]), edge));
+}
+
+function placeHingeLine() {
+  const el = $('hingeLine');
+  if (S.mode === 'lap') { const y = L.panels[1].ry; Object.assign(el.style, {left:'0', right:'0', top:(y - 1) + 'px', bottom:'auto', width:'auto', height:'0', borderWidth:'3px 0 0 0'}); }
+  else { const x = L.panels[1].rx; Object.assign(el.style, {top:'0', bottom:'0', left:(x - 1) + 'px', right:'auto', height:'auto', width:'0', borderWidth:'0 0 0 3px'}); }
+}
+
+// ---------- 偏軸透視：從眼睛看出去，螢幕就是一扇窗 ----------
+const M4 = new THREE.Matrix4();
+function renderPanel(p, eye) {
+  const n = 0.5, f = 600;
+  const va = p.pa.clone().sub(eye), vb = p.pb.clone().sub(eye), vc = p.pc.clone().sub(eye);
+  const dist = -va.dot(p.vn);
+  if (dist < 0.3) return;   // 眼睛跑到螢幕後面了
+  const l = p.vr.dot(va) * n / dist, r = p.vr.dot(vb) * n / dist, b = p.vu.dot(va) * n / dist, t = p.vu.dot(vc) * n / dist;
+  cam3.projectionMatrix.makePerspective(l, r, t, b, n, f);
+  cam3.projectionMatrixInverse.copy(cam3.projectionMatrix).invert();
+  cam3.matrix.makeBasis(p.vr, p.vu, p.vn).setPosition(eye);
+  cam3.matrixWorld.copy(cam3.matrix);
+  cam3.matrixWorldInverse.copy(cam3.matrixWorld).invert();
+  const y = L.H - p.ry - p.rh;
+  renderer.setViewport(p.rx, y, p.rw, p.rh);
+  renderer.setScissor(p.rx, y, p.rw, p.rh);
+  renderer.render(scene, cam3);
+}
+
+// ---------- 模型 ----------
+const C = {copper:0xc87533, blue:0x2d6cdf, red:0xc0392b, silver:0xc9ccd3, board:0x2f4f3a, wood:0x8a6a48, dark:0x3a3f4a, brass:0xd8b34a, socket:0x9aa1ab};
+const std = (color, o = {}) => new THREE.MeshStandardMaterial(Object.assign({color, roughness:.55, metalness:0}, o));
+const metal = color => std(color, {metalness:.7, roughness:.35});
+function cyl(r, h, mat, seg = 28) { return new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat); }
+function box(w, h, d, mat) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); }
+function at(m, x, y, z) { m.position.set(x, y, z); return m; }
+function textTex(txt, color, bg, w = 128, h = 128, size = 96) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
+  g.fillStyle = color; g.font = '900 ' + size + 'px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, w / 2, h / 2 + 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function label(txt, color, s) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({map:textTex(txt, color), transparent:true, depthWrite:false}));
+  return m;
+}
+function glowSprite(size) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,240,170,1)'); gr.addColorStop(.35, 'rgba(255,214,90,.55)'); gr.addColorStop(1, 'rgba(255,200,60,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true}));
+  sp.scale.set(size, size, 1); return sp;
+}
+function blobShadow() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 8, 64, 64, 64); gr.addColorStop(0, 'rgba(0,0,0,.75)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(c), transparent:true, depthWrite:false}));
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.02; m.renderOrder = -1; return m;
+}
+
+// 燈泡（可以亮）：回傳 {g, set(on)}
+function makeBulb(scale = 1) {
+  const g = new THREE.Group();
+  const prof = [[0, 0], [.45, 0], [.5, .1], [.5, .9], [.55, 1.0]].map(([x, y]) => new THREE.Vector2(x * scale, y * scale));
+  const sock = new THREE.Mesh(new THREE.LatheGeometry(prof, 24), metal(C.socket)); g.add(sock);
+  for (let i = 0; i < 4; i++) { const ring = new THREE.Mesh(new THREE.TorusGeometry(.5 * scale, .05 * scale, 6, 24), metal(0xb7bcc6)); ring.rotation.x = Math.PI / 2; ring.position.y = (.2 + i * .2) * scale; g.add(ring); }
+  const R = 1.05, cy = 2.35, gp = [new THREE.Vector2(.5 * scale, 1.0 * scale)];
+  for (let i = 0; i <= 24; i++) { const a = (-65 + i * 155 / 24) * Math.PI / 180; gp.push(new THREE.Vector2(Math.max(.001, R * Math.cos(a)) * scale, (cy + R * Math.sin(a)) * scale)); }
+  const glassMat = new THREE.MeshStandardMaterial({color:0xdde6f5, roughness:.05, metalness:0, transparent:true, opacity:.35, emissive:0x000000, depthWrite:false, side:THREE.DoubleSide});
+  const glass = new THREE.Mesh(new THREE.LatheGeometry(gp, 28), glassMat); glass.renderOrder = 2; g.add(glass);
+  const filMat = std(0x555555, {emissive:0x000000});
+  const fil = new THREE.Mesh(new THREE.TorusGeometry(.32 * scale, .05 * scale, 6, 16, Math.PI), filMat); fil.position.y = 2.25 * scale; g.add(fil);
+  [-1, 1].forEach(s => { const w = at(cyl(.035 * scale, 1.1 * scale, metal(0x888888), 6), s * .32 * scale, 1.7 * scale, 0); g.add(w); });
+  const halo = glowSprite(5.5 * scale); halo.position.y = 2.3 * scale; halo.visible = false; g.add(halo);
+  const pl = new THREE.PointLight(0xffd27a, 0, 0, 1.6); pl.position.y = 2.3 * scale; g.add(pl);
+  return {g, top:3.4 * scale, set(on) {
+    glassMat.emissive.setHex(on ? 0xffc94a : 0); glassMat.emissiveIntensity = on ? 1.1 : 0; glassMat.opacity = on ? .7 : .35;
+    filMat.emissive.setHex(on ? 0xfff0b0 : 0); filMat.emissiveIntensity = on ? 3 : 0;
+    halo.visible = on; pl.intensity = on ? 60 * scale : 0;
+  }};
+}
+
+// 乾電池（橫放或直立）
+function makeBattery(len, r) {
+  const g = new THREE.Group();
+  const body = cyl(r, len * .82, std(C.blue, {roughness:.4})); body.position.y = -len * .09; g.add(body);
+  const cap = cyl(r * 1.01, len * .18, std(C.red, {roughness:.4})); cap.position.y = len * .41; g.add(cap);
+  const nub = cyl(r * .35, len * .05, metal(C.silver), 16); nub.position.y = len * .525; g.add(nub);
+  const bot = cyl(r * .9, len * .02, metal(C.silver)); bot.position.y = -len * .505; g.add(bot);
+  const plus = label('+', '#ffffff', r * 1.1); plus.position.set(0, len * .41, r * 1.02); g.add(plus);
+  const minus = label('−', '#ffffff', r * 1.1); minus.position.set(0, -len * .3, r * 1.02); g.add(minus);
+  const v = new THREE.Mesh(new THREE.PlaneGeometry(r * 1.6, r * .8), new THREE.MeshBasicMaterial({map:textTex('1.5V', '#ffffff', null, 256, 128, 84), transparent:true, depthWrite:false}));
+  v.position.set(0, -len * .05, r * 1.02); g.add(v);
+  return g;
+}
+
+function tube(points, r, mat) {
+  const curve = new THREE.CatmullRomCurve3(points.map(p => new V(...p)));
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, r, 8, false), mat); m.userData.curve = curve; return m;
+}
+
+const MODELS = [
+  {name:'電路實驗台', build() {
+    const g = new THREE.Group(), st = {closed:true, t:0};
+    g.add(at(box(10.6, .3, 7.6, std(C.wood, {roughness:.8})), 0, .15, 0));
+    g.add(at(box(10, .3, 7, std(C.board, {roughness:.9})), 0, .45, 0));
+    const top = .6;
+    // 電池座和電池
+    g.add(at(box(4.4, .3, 1.9, std(0x24262d)), -2.5, top + .15, -1.8));
+    [-4.4, -.6].forEach(x => g.add(at(box(.15, 1.5, 1.2, metal(C.brass)), x, top + .75, -1.8)));
+    const bat = makeBattery(3.6, .8); bat.rotation.z = -Math.PI / 2; bat.position.set(-2.5, top + 1.1, -1.8); g.add(bat);
+    // 燈座和燈泡
+    g.add(at(cyl(.9, .35, std(0x24262d)), 2.8, top + .18, -1.8));
+    const bulb = makeBulb(.75); bulb.g.position.set(2.8, top + .35, -1.8); g.add(bulb.g);
+    [2.0, 3.6].forEach(x => g.add(at(cyl(.15, .4, metal(C.brass), 10), x, top + .2, -1.8)));
+    // 開關（點它）
+    const sw = new THREE.Group(); sw.position.set(0, top, 1.9); g.add(sw);
+    sw.add(at(box(3, .35, 1.4, std(C.dark)), 0, .17, 0));
+    [-1.1, 1.1].forEach(x => sw.add(at(cyl(.18, .5, metal(C.brass), 10), x, .45, 0)));
+    const piv = new THREE.Group(); piv.position.set(-1.1, .7, 0); sw.add(piv);
+    piv.add(at(box(2.5, .14, .32, metal(C.silver)), 1.25, 0, 0));
+    piv.add(at(box(.3, .5, .4, std(0xdd3333)), 2.25, .25, 0));
+    const hit = at(box(3.6, 2, 2.2, new THREE.MeshBasicMaterial({visible:false})), 0, .9, 0); hit.userData.tap = 'switch'; sw.add(hit);
+    // 導線（紅、黑）
+    const red = std(0xd33a2c, {roughness:.5}), blk = std(0x22252b, {roughness:.5});
+    const w1 = tube([[-.6, top + 1.1, -1.8], [.3, top + .5, -2.9], [1.6, top + .2, -2.7], [2.0, top + .4, -1.8]], .13, red);
+    const w2 = tube([[3.6, top + .4, -1.8], [4.3, top + .2, 0], [2.8, top + .2, 2.2], [1.1, top + .7, 1.9]], .13, blk);
+    const w3 = tube([[-1.1, top + .7, 1.9], [-3.2, top + .2, 2.3], [-4.9, top + .2, 0], [-4.4, top + 1.1, -1.8]], .13, blk);
+    [w1, w2, w3].forEach(w => g.add(w));
+    // 電流的小光點（從正極流出去）
+    const curves = [w1, w2, w3].map(w => w.userData.curve), dots = [];
+    const dm = new THREE.MeshBasicMaterial({color:0xfff07a});
+    for (let i = 0; i < 18; i++) { const d = new THREE.Mesh(new THREE.SphereGeometry(.12, 8, 6), dm); d.userData.u = i / 18; g.add(d); dots.push(d); }
+    const set = () => { piv.rotation.z = st.closed ? 0 : .55; bulb.set(st.closed); dots.forEach(d => d.visible = st.closed); };
+    set();
+    return {g, onTap(tag) { if (tag !== 'switch') return; st.closed = !st.closed; set(); toast(st.closed ? '開關接上了，電流流過燈泡，燈亮了' : '開關打開，電路斷了，燈不亮'); },
+      tick(dt) { if (!st.closed) return; for (const d of dots) { d.userData.u = (d.userData.u + dt * .12) % 1; const s = d.userData.u * 3, ci = Math.floor(s); d.position.copy(curves[ci].getPointAt(s - ci)); } }};
+  }},
+  {name:'燈泡', build() {
+    const g = new THREE.Group(), st = {on:true};
+    g.add(at(cyl(2.2, .5, std(C.wood, {roughness:.8}), 40), 0, .25, 0));
+    g.add(at(cyl(1.2, .7, std(0x24262d), 32), 0, .85, 0));
+    const b = makeBulb(1.6); b.g.position.y = 1.2; g.add(b.g);
+    const hit = at(cyl(2.3, 6.5, new THREE.MeshBasicMaterial({visible:false})), 0, 3.3, 0); hit.userData.tap = 'bulb'; g.add(hit);
+    b.set(true);
+    return {g, onTap(tag) { if (tag !== 'bulb') return; st.on = !st.on; b.set(st.on); toast(st.on ? '燈亮了' : '燈關了'); }};
+  }},
+  {name:'乾電池', build() {
+    const g = new THREE.Group();
+    const b1 = makeBattery(5.0, 1.0); b1.position.set(-1.4, 2.5, 0); g.add(b1);
+    const b2 = makeBattery(5.0, 1.0); b2.rotation.z = Math.PI / 2; b2.position.set(1.9, 1.0, .6); b2.rotation.y = -.5; g.add(b2);
+    return {g, onTap() { toast('紅色那頭是正極（+），另一頭是負極（−）'); }};
+  }},
+  {name:'校正方塊', build() {
+    const g = new THREE.Group(), s = 4, h = s / 2, mat = std(0x6fd3ff, {emissive:0x0d3a55});
+    const corners = [];
+    for (const x of [-h, h]) for (const y of [0, s]) for (const z of [-h, h]) corners.push(new V(x, y, z));
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) {
+      const a = corners[i], b = corners[j], diff = [a.x !== b.x, a.y !== b.y, a.z !== b.z].filter(Boolean).length;
+      if (diff !== 1) continue;
+      const m = cyl(.08, a.distanceTo(b), mat, 8); m.position.copy(a).add(b).multiplyScalar(.5);
+      m.quaternion.setFromUnitVectors(new V(0, 1, 0), b.clone().sub(a).normalize()); g.add(m);
+    }
+    corners.forEach(c => g.add(at(new THREE.Mesh(new THREE.SphereGeometry(.22, 12, 8), std(0xffd34d, {emissive:0x553300})), c.x, c.y, c.z)));
+    const face = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), new THREE.MeshStandardMaterial({color:0x6fd3ff, transparent:true, opacity:.12, depthWrite:false}));
+    face.position.y = h; g.add(face);
+    g.add(at(new THREE.Mesh(new THREE.SphereGeometry(.6, 20, 14), std(0xff6b6b)), 0, h, 0));
+    return {g, onTap() { toast('方塊的邊應該是直的，頭移動時不會彎。看起來歪掉，可以調折角和折線位置'); }};
+  }},
+];
+let cur = null, baseFit = 1, userScale = 1;
+function showModel(i) {
+  S.model = (i + MODELS.length) % MODELS.length; save();
+  holder.clear();
+  if (shadow) stage.remove(shadow);
+  cur = MODELS[S.model].build();
+  cur.g.updateMatrixWorld(true);
+  cur.bb = new THREE.Box3().setFromObject(cur.g);
+  holder.add(cur.g);
+  shadow = blobShadow(); stage.add(shadow);
+  $('mName').textContent = MODELS[S.model].name;
+  spin.rotation.set(0, -.35, 0);
+  userScale = 1; fitModel();
+}
+function fitModel() {
+  if (!cur || !L) return;
+  const bb = cur.bb, sz = bb.getSize(new V()), ctr = bb.getCenter(new V());
+  baseFit = Math.min(L.floorW * .62 / sz.x, L.floorD * .85 / sz.z, L.wallH * 1.1 / sz.y, 2.2);
+  holder.position.set(-ctr.x, -bb.min.y, -ctr.z);
+  cur.foot = Math.max(sz.x, sz.z);
+  applyScale();
+}
+function applyScale() {
+  const f = baseFit * userScale; spin.scale.setScalar(f);
+  if (shadow && cur) { const s = cur.foot * f * 1.25; shadow.scale.set(s, s * .8, 1); }
+}
+
+// ---------- 眼睛位置 ----------
+// 雜訊濾波（One Euro）：慢慢動時很穩，快速動時跟得上
+class OneEuro {
+  constructor(minCut = 1.2, beta = .04, dCut = 1) { Object.assign(this, {minCut, beta, dCut, x:null, dx:0, t:0}); }
+  a(cut, dt) { const r = 2 * Math.PI * cut * dt; return r / (r + 1); }
+  f(v, t) {
+    if (this.x === null) { this.x = v; this.t = t; return v; }
+    const dt = Math.max(1e-3, (t - this.t) / 1000); this.t = t;
+    const dv = (v - this.x) / dt; this.dx += this.a(this.dCut, dt) * (dv - this.dx);
+    const cut = this.minCut + this.beta * Math.abs(this.dx);
+    this.x += this.a(cut, dt) * (v - this.x); return this.x;
+  }
+}
+const FX = [new OneEuro(), new OneEuro(), new OneEuro()];
+const eye = new V(), eyeTarget = new V();
+let tracking = false, demo = false, lastFace = 0, landmarker = null, video = $('cam'), lastVT = -1, rawEye = null;
+
+function camPose() {
+  const [pi, xs] = S.cam.split(':'), p = L.panels[+pi] || L.panels[0];
+  const pos = p.pa.clone().addScaledVector(p.vr, p.wc * +xs).addScaledVector(p.vu, Math.max(0, p.hc - .6));
+  return {p, pos};
+}
+function onLandmarks(lm, now) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const P = i => lm[i] ? [lm[i].x * vw, lm[i].y * vh] : null;
+  let l = P(468), r = P(473);
+  if (!l || !r) { const a = P(33), b = P(133), c = P(362), d = P(263); l = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; r = [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2]; }
+  const ipdPx = Math.hypot(l[0] - r[0], l[1] - r[1]);
+  if (ipdPx < 4) return;
+  const f = (Math.max(vw, vh) / 2) / Math.tan(S.fov * Math.PI / 360);
+  const Z = Math.min(120, Math.max(12, S.ipd * f / ipdPx));
+  const u = (l[0] + r[0]) / 2 - vw / 2, v = (l[1] + r[1]) / 2 - vh / 2;
+  let Xi = u * Z / f, Yi = -v * Z / f;
+  if (S.flipX) Xi = -Xi; if (S.flipY) Yi = -Yi;
+  const {p, pos} = camPose();
+  const e = pos.addScaledVector(p.vr, -Xi).addScaledVector(p.vu, Yi).addScaledVector(p.vn, Z);
+  rawEye = e.clone();
+  e.x += S.calX; e.y += S.calY;
+  eyeTarget.set(FX[0].f(e.x, now), FX[1].f(e.y, now), FX[2].f(e.z, now));
+  lastFace = now;
+  if (S.prev) {
+    const rc = video.getBoundingClientRect(), mx = ((l[0] + r[0]) / 2) / vw, my = ((l[1] + r[1]) / 2) / vh;
+    Object.assign($('dot').style, {display:'block', left:(rc.right - mx * rc.width) + 'px', top:(rc.top + my * rc.height) + 'px'});
+    $('dbg').style.display = 'block';
+    $('dbg').textContent = '眼睛 ' + eyeTarget.x.toFixed(1) + ', ' + eyeTarget.y.toFixed(1) + ', ' + eyeTarget.z.toFixed(1) + ' 公分';
+  }
+}
+
+// 亮度檢查：每秒看一次鏡頭畫面的平均亮度
+const lumC = document.createElement('canvas'); lumC.width = 32; lumC.height = 24; const lumG = lumC.getContext('2d', {willReadFrequently:true});
+let dark = false, lastLum = 0;
+function checkLight(now) {
+  if (now - lastLum < 1000) return; lastLum = now;
+  try { lumG.drawImage(video, 0, 0, 32, 24); const d = lumG.getImageData(0, 0, 32, 24).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; dark = s / (d.length / 4) < 50; } catch (e) {}
+}
+
+function setChip(t, kind) { const c = $('chip'); c.textContent = t; c.className = kind || ''; }
+
+async function startCamera() {
+  $('err').textContent = '';
+  if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('err').textContent = '這裡打不開相機。請用 Safari 打開 https 開頭的網址，或先按「先不用鏡頭看看」。'; return;
+  }
+  $('go').disabled = true; $('go').textContent = '開啟相機中…';
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:30}}});
+  } catch (e) {
+    $('go').disabled = false; $('go').textContent = '開始（用前鏡頭）';
+    $('err').textContent = e.name === 'NotAllowedError' ? '沒有拿到相機權限。可以到「設定 > Safari > 相機」改成允許，再重新整理；或先按「先不用鏡頭看看」。' :
+      e.name === 'NotFoundError' ? '找不到前鏡頭。' : '相機打不開：' + e.message;
+    return;
+  }
+  video.srcObject = stream; try { await video.play(); } catch (e) {}
+  $('go').textContent = '載入臉部追蹤中…';
+  try {
+    const vision = await import(MP + '/vision_bundle.mjs');
+    const files = await vision.FilesetResolver.forVisionTasks(MP + '/wasm');
+    const opts = d => ({baseOptions:{modelAssetPath:MODEL_URL, delegate:d}, runningMode:'VIDEO', numFaces:1});
+    try { landmarker = await vision.FaceLandmarker.createFromOptions(files, opts('GPU')); }
+    catch (e) { landmarker = await vision.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+  } catch (e) {
+    stream.getTracks().forEach(t => t.stop());
+    $('go').disabled = false; $('go').textContent = '開始（用前鏡頭）';
+    $('err').textContent = '臉部追蹤載入失敗，可能是網路不穩。等一下再試，或先按「先不用鏡頭看看」。'; return;
+  }
+  tracking = true; demo = false; lastFace = 0;
+  $('intro').hidden = true; keepAwake();
+  toast('頭左右慢慢移動看看。模型歪掉的話，按「置中校正」或到設定調折角');
+}
+function startDemo() { demo = true; tracking = false; $('intro').hidden = true; setChip('示範模式：視角自己慢慢晃', 'ok'); }
+let wake = null;
+async function keepAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tracking) keepAwake(); });
+
+// ---------- 手指：轉、縮放、點 ----------
+const ptrs = new Map(); let pinch0 = 0, scale0 = 1, downT = 0, moved = 0, lastTouch = 0;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (ptrs.size === 1) { downT = performance.now(); moved = 0; }
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); scale0 = userScale; }
+  lastTouch = performance.now();
+});
+canvas.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  lastTouch = performance.now();
+  if (ptrs.size === 1) {
+    moved += Math.abs(dx) + Math.abs(dy);
+    spin.rotation.y += dx * .012;
+    spin.rotation.x = Math.max(-.25, Math.min(.25, spin.rotation.x + dy * .004));
+  } else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch0 > 0) { userScale = Math.max(.4, Math.min(2.5, scale0 * d / pinch0)); applyScale(); }
+    moved = 99;
+  }
+});
+const ray = new THREE.Raycaster();
+function endPtr(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (ptrs.size === 0 && moved < 10 && performance.now() - downT < 450) tapAt(e.clientX, e.clientY);
+  if (ptrs.size < 2) pinch0 = 0;
+}
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+function tapAt(x, y) {
+  const p = L.panels.find(q => x >= q.rx && x < q.rx + q.rw && y >= q.ry && y < q.ry + q.rh); if (!p || !cur) return;
+  const sx = (x - p.rx) / p.rw, sy = 1 - (y - p.ry) / p.rh;
+  const pt = p.pa.clone().addScaledVector(p.vr, sx * p.wc).addScaledVector(p.vu, sy * p.hc);
+  ray.set(eye, pt.sub(eye).normalize());
+  const hits = ray.intersectObject(cur.g, true);
+  for (const h of hits) { for (let o = h.object; o; o = o.parent) if (o.userData.tap) { cur.onTap(o.userData.tap); return; } }
+  if (hits.length) cur.onTap(null);
+}
+
+// ---------- 主迴圈 ----------
+let prevT = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(.1, (now - prevT) / 1000); prevT = now;
+  if (tracking && landmarker && video.readyState >= 2 && video.currentTime !== lastVT) {
+    lastVT = video.currentTime;
+    try { const r = landmarker.detectForVideo(video, now); if (r.faceLandmarks && r.faceLandmarks[0]) onLandmarks(r.faceLandmarks[0], now); } catch (e) {}
+    checkLight(now);
+  }
+  if (tracking) {
+    const lost = now - lastFace > 600;
+    if (lost) { eyeTarget.lerp(L.eye0, .04); setChip(dark ? '光線太暗，找不到你的眼睛。打開燈或面向亮的地方' : '找不到你的臉。把臉對著上半部的螢幕，離 30 到 40 公分', 'warn'); }
+    else if (dark) setChip('光線有點暗，追蹤可能會跳', 'warn');
+    else setChip('追蹤中', 'ok');
+    if (lost) $('dot').style.display = 'none';
+  } else if (demo) {
+    const t = now / 1000;
+    eyeTarget.set(L.eye0.x + Math.sin(t * .6) * 12, L.eye0.y + Math.sin(t * .37) * 5, L.eye0.z);
+  } else eyeTarget.copy(L.eye0);
+  eye.lerp(eyeTarget, tracking ? .6 : .1);
+  if (cur && cur.tick) cur.tick(dt);
+  $('bar').classList.toggle('fade', now - lastTouch > 4000 && (tracking || demo));
+  renderer.setScissorTest(true);
+  renderer.setViewport(0, 0, L.W, L.H); renderer.setScissor(0, 0, L.W, L.H); renderer.clear();
+  for (const p of L.panels) renderPanel(p, eye);
+}
+
+// ---------- 介面 ----------
+function syncUI() {
+  $('modeLap').classList.toggle('on', S.mode === 'lap'); $('modeBook').classList.toggle('on', S.mode === 'book');
+  const sel = $('sCam'), opts = S.mode === 'lap' ? [['0:0.5', '上半，中間'], ['0:0.15', '上半，左邊'], ['0:0.85', '上半，右邊'], ['1:0.5', '下半，中間']] :
+    [['1:0.15', '右半，靠折線'], ['1:0.5', '右半，中間'], ['0:0.85', '左半，靠折線'], ['0:0.5', '左半，中間']];
+  sel.innerHTML = opts.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('');
+  if (!opts.some(o => o[0] === S.cam)) S.cam = opts[0][0];
+  sel.value = S.cam;
+  const pairs = [['sAngle', 'oAngle', 'angle', v => v + '°'], ['sHinge', 'oHinge', 'hinge', v => v + '%'], ['sDiag', 'oDiag', 'diag', v => v + '吋'], ['sIpd', 'oIpd', 'ipd', v => v + 'cm'], ['sFov', 'oFov', 'fov', v => v + '°']];
+  for (const [i, o, k, fmt] of pairs) { $(i).value = S[k]; $(o).textContent = fmt(S[k]); }
+  $('sFlipX').checked = S.flipX; $('sFlipY').checked = S.flipY; $('sGrid').checked = S.grid; $('sPrev').checked = S.prev;
+  video.classList.toggle('show', S.prev);
+  if (!S.prev) { $('dot').style.display = 'none'; $('dbg').style.display = 'none'; }
+}
+[['sAngle', 'angle'], ['sHinge', 'hinge'], ['sDiag', 'diag'], ['sIpd', 'ipd'], ['sFov', 'fov']].forEach(([id, k]) => $(id).addEventListener('input', e => { S[k] = +e.target.value; save(); syncUI(); layout(); }));
+$('sCam').addEventListener('change', e => { S.cam = e.target.value; S.calX = S.calY = 0; save(); });
+$('sFlipX').addEventListener('change', e => { S.flipX = e.target.checked; S.calX = 0; save(); });
+$('sFlipY').addEventListener('change', e => { S.flipY = e.target.checked; S.calY = 0; save(); });
+$('sGrid').addEventListener('change', e => { S.grid = e.target.checked; save(); buildRoom(); });
+$('sPrev').addEventListener('change', e => { S.prev = e.target.checked; save(); syncUI(); });
+$('modeLap').onclick = () => { S.mode = 'lap'; S.hinge = 50; S.calX = S.calY = 0; save(); syncUI(); layout(); };
+$('modeBook').onclick = () => { S.mode = 'book'; S.hinge = 50; S.calX = S.calY = 0; save(); syncUI(); layout(); };
+$('sReset').onclick = () => { const m = S.model; Object.assign(S, DEF, {model:m}); save(); syncUI(); layout(); };
+$('bSet').onclick = () => { syncUI(); $('set').hidden = false; $('hingeLine').hidden = false; };
+$('sClose').onclick = () => { $('set').hidden = true; $('hingeLine').hidden = true; };
+$('mPrev').onclick = () => showModel(S.model - 1);
+$('mNext').onclick = () => showModel(S.model + 1);
+$('mName').onclick = () => showModel(S.model + 1);
+$('bCal').onclick = () => {
+  if (!tracking || !rawEye || performance.now() - lastFace > 600) { toast('要先開始追蹤、看得到你的臉，才能校正'); return; }
+  // 假設這時候頭在手機正前方的中間，把左右的偏差扣掉
+  S.calX = -rawEye.x; save(); FX.forEach(f => f.x = null);
+  toast('校正好了：剛剛的位置當作正中間');
+};
+$('go').onclick = startCamera;
+$('demo').onclick = startDemo;
+addEventListener('resize', () => setTimeout(layout, 60));
+addEventListener('orientationchange', () => setTimeout(layout, 300));
+
+if (window.self !== window.top) {   // 在 Claude 裡預覽：沒辦法用鏡頭
+  $('go').hidden = true;
+  $('err').textContent = '這是預覽版，只能看示範模式。要用前鏡頭追蹤眼睛，請用 Safari 打開網站版。';
+}
+layout(); showModel(S.model); syncUI();
+eye.copy(L.eye0); eyeTarget.copy(L.eye0);
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
