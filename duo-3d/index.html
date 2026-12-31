@@ -125,7 +125,11 @@ addEventListener('unhandledrejection', e => { const el = document.getElementById
 import * as THREE from 'three';
 {
 const $ = id => document.getElementById(id);
-const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21';
+// 臉部追蹤程式：先用跟網頁放在一起的版本，不行再用網路上的其他版本
+const MP_SOURCES = [
+  {name:'本站 0.10.21', base:new URL('./mp/', location.href).href, bundle:'vision_bundle.mjs', wasm:'wasm'},
+  {name:'CDN 0.10.14', base:'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/', bundle:'vision_bundle.mjs', wasm:'wasm'},
+];
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 
 // ---------- 設定（存在這支手機） ----------
@@ -425,7 +429,7 @@ class OneEuro {
 }
 const FX = [new OneEuro(), new OneEuro(), new OneEuro()];
 const eye = new V(), eyeTarget = new V();
-let tracking = false, demo = false, lastFace = 0, landmarker = null, video = $('cam'), lastVT = -1, rawEye = null;
+let mpInfo = '', detErr = 0, tracking = false, demo = false, lastFace = 0, landmarker = null, video = $('cam'), lastVT = -1, rawEye = null;
 
 function camPose() {
   const [pi, xs] = S.cam.split(':'), p = L.panels[+pi] || L.panels[0];
@@ -454,7 +458,7 @@ function onLandmarks(lm, now) {
     const rc = video.getBoundingClientRect(), mx = ((l[0] + r[0]) / 2) / vw, my = ((l[1] + r[1]) / 2) / vh;
     Object.assign($('dot').style, {display:'block', left:(rc.right - mx * rc.width) + 'px', top:(rc.top + my * rc.height) + 'px'});
     $('dbg').style.display = 'block';
-    $('dbg').textContent = '眼睛 ' + eyeTarget.x.toFixed(1) + ', ' + eyeTarget.y.toFixed(1) + ', ' + eyeTarget.z.toFixed(1) + ' 公分';
+    $('dbg').textContent = mpInfo + '｜眼睛 ' + eyeTarget.x.toFixed(1) + ', ' + eyeTarget.y.toFixed(1) + ', ' + eyeTarget.z.toFixed(1) + ' 公分';
   }
 }
 
@@ -484,17 +488,41 @@ async function startCamera() {
     return;
   }
   video.srcObject = stream; try { await video.play(); } catch (e) {}
-  $('go').textContent = '載入臉部追蹤中…';
+  const fails = [], step = t => { $('go').textContent = t; };
+  // 1. 下載臉部模型檔（大約 3.6 MB）
+  let model = null;
   try {
-    const vision = await import(MP + '/vision_bundle.mjs');
-    const files = await vision.FilesetResolver.forVisionTasks(MP + '/wasm');
-    const opts = d => ({baseOptions:{modelAssetPath:MODEL_URL, delegate:d}, runningMode:'VIDEO', numFaces:1});
-    try { landmarker = await vision.FaceLandmarker.createFromOptions(files, opts('GPU')); }
-    catch (e) { landmarker = await vision.FaceLandmarker.createFromOptions(files, opts('CPU')); }
-  } catch (e) {
+    step('下載臉部模型中…');
+    const res = await fetch(MODEL_URL);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const total = +res.headers.get('content-length') || 0, rd = res.body && res.body.getReader ? res.body.getReader() : null;
+    if (rd) {
+      const parts = []; let got = 0;
+      for (;;) { const {done, value} = await rd.read(); if (done) break; parts.push(value); got += value.length; step('下載臉部模型中… ' + (total ? Math.round(got / total * 100) + '%' : Math.round(got / 1e5) / 10 + ' MB')); }
+      model = new Uint8Array(got); let o = 0; for (const c of parts) { model.set(c, o); o += c.length; }
+    } else model = new Uint8Array(await res.arrayBuffer());
+  } catch (e) { fails.push('模型檔下載失敗：' + (e.message || e)); }
+  // 2. 載入追蹤程式，GPU 不行就改用 CPU，再不行換版本
+  if (model) for (const src of MP_SOURCES) {
+    let vision, files;
+    try {
+      step('載入臉部追蹤（' + src.name + '）…');
+      vision = await import(src.base + src.bundle);
+      files = await vision.FilesetResolver.forVisionTasks(src.base + src.wasm);
+    } catch (e) { fails.push(src.name + ' 載入：' + (e.message || e)); continue; }
+    for (const d of ['GPU', 'CPU']) {
+      try {
+        landmarker = await vision.FaceLandmarker.createFromOptions(files, {baseOptions:{modelAssetBuffer:model, delegate:d}, runningMode:'VIDEO', numFaces:1});
+        mpInfo = src.name + ' ' + d; break;
+      } catch (e) { fails.push(src.name + ' ' + d + '：' + (e.message || e)); }
+    }
+    if (landmarker) break;
+  }
+  if (!landmarker) {
     stream.getTracks().forEach(t => t.stop());
-    $('go').disabled = false; $('go').textContent = '開始（用前鏡頭）';
-    $('err').textContent = '臉部追蹤載入失敗，可能是網路不穩。等一下再試，或先按「先不用鏡頭看看」。'; return;
+    $('go').disabled = false; $('go').textContent = '再試一次';
+    $('err').textContent = '臉部追蹤載入失敗。請把這段文字截圖傳給 Claude：' + fails.join('｜') + '｜' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, '');
+    return;
   }
   tracking = true; demo = false; lastFace = 0;
   $('intro').hidden = true; keepAwake();
@@ -552,7 +580,8 @@ function loop(now) {
   const dt = Math.min(.1, (now - prevT) / 1000); prevT = now;
   if (tracking && landmarker && video.readyState >= 2 && video.currentTime !== lastVT) {
     lastVT = video.currentTime;
-    try { const r = landmarker.detectForVideo(video, now); if (r.faceLandmarks && r.faceLandmarks[0]) onLandmarks(r.faceLandmarks[0], now); } catch (e) {}
+    try { const r = landmarker.detectForVideo(video, now); if (r.faceLandmarks && r.faceLandmarks[0]) onLandmarks(r.faceLandmarks[0], now); }
+    catch (e) { if (detErr++ === 0) toast('追蹤出錯：' + (e.message || e), 8000); }
     checkLight(now);
   }
   if (tracking) {
